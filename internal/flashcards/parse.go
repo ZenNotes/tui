@@ -75,12 +75,12 @@ func ParsePage(rel, text string) Page {
 	case "cloze":
 		p.Cards = clozeCards(strings.TrimSpace(body))
 		if len(p.Cards) == 0 {
-			p.Problem = "No cloze found"
+			p.Problem = "The text has no cloze"
 		}
 	case "":
 		p.Problem = "The card type is empty"
 	default:
-		p.Problem = "Unknown card type: " + p.Type
+		p.Problem = "The card type is not known: " + p.Type
 	}
 	return p
 }

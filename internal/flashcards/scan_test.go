@@ -314,8 +314,8 @@ func TestScanListsProblemPages(t *testing.T) {
 	if len(d.Problems) != 3 {
 		t.Fatalf("Problems = %v, want 3 pages", d.Problems)
 	}
-	if reasons["flashcards/Quiz.md"] != "Unknown card type: quiz" {
-		t.Errorf("reason for Quiz.md = %q, want %q", reasons["flashcards/Quiz.md"], "Unknown card type: quiz")
+	if reasons["flashcards/Quiz.md"] != "The card type is not known: quiz" {
+		t.Errorf("reason for Quiz.md = %q, want %q", reasons["flashcards/Quiz.md"], "The card type is not known: quiz")
 	}
 	for _, p := range []string{"flashcards/NoBack.md", "flashcards/NoCloze.md"} {
 		if strings.TrimSpace(reasons[p]) == "" {

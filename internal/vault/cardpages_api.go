@@ -240,7 +240,7 @@ func (v *Vault) MoveNoteToCardFolder(rel, cardType string) (string, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if !cardTypes[cardType] {
-		return "", fmt.Errorf("Unknown card type: %s", cardType)
+		return "", fmt.Errorf("The card type is not known: %s", cardType)
 	}
 	abs, _, err := v.notePath(rel)
 	if err != nil {

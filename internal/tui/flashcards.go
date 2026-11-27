@@ -210,7 +210,7 @@ func flashcardValue(key, text string) (any, error) {
 		}
 		return list, nil
 	}
-	return nil, fmt.Errorf("Unknown flashcards setting: %s", key)
+	return nil, fmt.Errorf("The flashcards setting is not known: %s", key)
 }
 
 func splitList(text string) []string {

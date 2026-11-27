@@ -47,8 +47,8 @@ func TestUnknownCardTypeIsAProblem(t *testing.T) {
 	if !p.IsCard {
 		t.Fatal("a page with a flashcard key must count as a card page")
 	}
-	if p.Problem != "Unknown card type: quiz" {
-		t.Fatalf("Problem = %q, want %q", p.Problem, "Unknown card type: quiz")
+	if p.Problem != "The card type is not known: quiz" {
+		t.Fatalf("Problem = %q, want %q", p.Problem, "The card type is not known: quiz")
 	}
 	if len(p.Cards) != 0 {
 		t.Fatalf("a problem page must give no card: %+v", p.Cards)

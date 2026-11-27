@@ -720,8 +720,8 @@ func TestEscAsksToDiscard(t *testing.T) {
 	if !ok {
 		t.Fatalf("overlay = %T after Esc with content, want a confirmation", a.overlay)
 	}
-	if !strings.Contains(c.message, "Discard this card?") {
-		t.Errorf("confirmation = %q, want \"Discard this card?\"", c.message)
+	if !strings.Contains(c.message, "Close the card without a save?") {
+		t.Errorf("confirmation = %q, want \"Close the card without a save?\"", c.message)
 	}
 	popPress(t, a, vim.R('n'))
 	if a.overlay == nil {

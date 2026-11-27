@@ -235,7 +235,7 @@ func (p *flashcardPopup) cancel(a *App) {
 		a.overlay = nil
 		return
 	}
-	a.confirm("Discard this card? (y/n)", func() { a.overlay = nil })
+	a.confirm("Close the card without a save? (y/n)", func() { a.overlay = nil })
 	if c, ok := a.overlay.(*confirmDialog); ok {
 		c.onNo = func() { a.overlay = p }
 	}
@@ -456,7 +456,7 @@ func (p *flashcardPopup) render(a *App, w, h int) string {
 		lines = append(lines, p.renderFields(a, inner, budget, at)...)
 	}
 	if p.saving {
-		lines = append(lines, th.Muted.Render("Saving the card…"))
+		lines = append(lines, th.Muted.Render("The card is not saved yet."))
 	}
 	return th.Overlay.Width(width).Render(strings.Join(lines, "\n"))
 }

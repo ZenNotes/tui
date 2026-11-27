@@ -242,7 +242,7 @@ func (v *flashcardsView) handleKey(a *App, k vim.Key) bool {
 	case "flashcards.listGroupKey":
 		v.chooseGroupKey(a)
 	case "flashcards.listFilter":
-		a.promptFor("Filter flashcards", v.filter, "key:value terms · -key:value leaves cards out · empty clears", func(a *App, s string) {
+		a.promptFor("Filter flashcards", v.filter, "key:value terms · -key:value removes cards · empty clears", func(a *App, s string) {
 			v.filter = strings.TrimSpace(s)
 			v.list.cursor = 0
 			v.refresh(a)

@@ -18,7 +18,7 @@ import (
 var flashcardHelpSection = helpSection{"FLASHCARDS", []helpRow{
 	{"flashcard enable", "Turn flashcards on for the vault. Make the card folder", "--adopt  --json"},
 	{"flashcard disable", "Turn flashcards off. The card pages and the state stay", "--json"},
-	{"flashcard list", "List the cards of the vault. Only the cards that match the filter terms are listed", "--due  --filter <terms>  --json"},
+	{"flashcard list", "List the cards of the vault. Use --filter to list only the cards that match", "--due  --filter <terms>  --json"},
 	{"flashcard new", "Make a card page. Use --back - to read the back from stdin", "--type basic|reversed|cloze  --front <t>  --back <t>|-  --text <t>  --field key=value …  --json"},
 }}
 

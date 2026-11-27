@@ -256,7 +256,7 @@ func helpLines(a *App, filter string) []string {
 		"Space l o hands the current note to the desktop app when it is installed.",
 	}
 	if a.flashcardsLocalOn() {
-		all = withFlashcardsHelp(all)
+		all = a.withFlashcardsHelp(all)
 	}
 	if strings.TrimSpace(filter) == "" {
 		return all

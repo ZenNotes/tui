@@ -92,27 +92,38 @@ func (a *App) isCardFolderPath(rel string) bool {
 }
 
 // flashcardsHelp is the flashcards section of the manual. The manual shows it
-// only for a local vault with the feature on.
-var flashcardsHelp = []string{
-	"## Flashcards",
-	"Flashcards row in the sidebar\tOpen the flashcards. The count is the number of cards due now.",
-	"Review flashcards, New flashcard\tCommands in the palette (Ctrl+G), also :flashcards review and :flashcard new",
-	"Move to flashcards\tNote action: choose the card type. zn moves the note to the flashcards/ folder.",
-	":flashcards enable|disable\tTurn the feature on or off. A card stays in flashcards/ when you turn it off.",
-	"Card pages\tNotes in the flashcards/ folder. The notes tree, search, tags and Tasks do not show them.",
-	"",
+// only for a local vault with the feature on. It names the keys through keyOf,
+// so a remapped key shows in the manual.
+func (a *App) flashcardsHelp() []string {
+	k := a.keyOf
+	return []string{
+		"## Flashcards",
+		"Flashcards row in the sidebar\tOpen the flashcards. The count is the number of cards due now.",
+		"Review flashcards, New flashcard\tCommands in the palette (Ctrl+G), also :flashcards review and :flashcard new",
+		"Move to flashcards\tNote action: choose the card type. zn moves the note to the flashcards/ folder.",
+		":flashcards enable|disable\tTurn the feature on or off. A card stays in flashcards/ when you turn it off.",
+		"Card pages\tNotes in the flashcards/ folder. The notes tree, search, tags and Tasks do not show them.",
+		k("flashcards.listNew") + " / " + k("flashcards.listGroupKey") + " / " + k("flashcards.listFilter") + " / " + k("flashcards.listSort") + "\tIn the list: new card, group key, filter, sort order",
+		k("flashcards.listOpen") + " / " + k("flashcards.listEdit") + " / " + k("flashcards.listTrash") + " / " + k("flashcards.listReview") + "\tIn the list: open, edit, move to the trash, review the group or the filter",
+		k("flashcards.reviewShowBack") + "\tIn a review: show the back of the card",
+		k("flashcards.reviewAgain") + " / " + k("flashcards.reviewHard") + " / " + k("flashcards.reviewGood") + " / " + k("flashcards.reviewEasy") + "\tIn a review: grade the card Again, Hard, Good or Easy",
+		k("flashcards.reviewUndo") + " / " + k("flashcards.reviewEdit") + "\tIn a review: undo the last grade, edit the card",
+		k("flashcards.makeCloze") + "\tIn the Content step, in visual mode: make a cloze from the selection",
+		"",
+	}
 }
 
 // withFlashcardsHelp puts the flashcards section before the Databases section.
-func withFlashcardsHelp(all []string) []string {
+func (a *App) withFlashcardsHelp(all []string) []string {
+	section := a.flashcardsHelp()
 	for i, l := range all {
 		if l == "## Databases" {
 			out := append([]string{}, all[:i]...)
-			out = append(out, flashcardsHelp...)
+			out = append(out, section...)
 			return append(out, all[i:]...)
 		}
 	}
-	return append(all, flashcardsHelp...)
+	return append(all, section...)
 }
 
 var flashcardMoveTypes = []string{"basic", "reversed", "cloze"}

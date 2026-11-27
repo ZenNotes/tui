@@ -14,7 +14,7 @@ import (
 )
 
 // ErrBusy means that a grade or an undo runs, so the session ignores the call.
-var ErrBusy = errors.New("a grade or an undo is running")
+var ErrBusy = errors.New("a grade or an undo is in progress")
 
 // ErrNoCard means that the session has no card to grade or to undo.
 var ErrNoCard = errors.New("no card to grade")
