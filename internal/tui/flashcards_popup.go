@@ -74,7 +74,10 @@ type flashcardCreatedMsg struct {
 
 // openFlashcardPopup opens the creation popup. It does nothing when the
 // feature is off or the vault is on a server.
-func (a *App) openFlashcardPopup() {
+func (a *App) openFlashcardPopup() { a.openFlashcardPopupWith(nil) }
+
+// openFlashcardPopupWith opens the creation popup with fields already chosen.
+func (a *App) openFlashcardPopupWith(fields []flashcards.Field) {
 	ok, err := a.flashcardsGate()
 	if err != nil {
 		a.notifyError(err.Error())
@@ -83,7 +86,7 @@ func (a *App) openFlashcardPopup() {
 	if !ok {
 		return
 	}
-	p := &flashcardPopup{step: popupType}
+	p := &flashcardPopup{step: popupType, fields: append([]flashcards.Field{}, fields...)}
 	first := a.flashcardLastType
 	if first == "" {
 		first = "basic"

@@ -85,6 +85,17 @@ func reviewCardID(c flashcards.DeckCard) string { return c.Path + "#" + c.Key }
 // openFlashcardsReview starts a review of the cards that match the filter.
 // The caller has checked flashcardsGate. An empty filter takes every card.
 func (a *App) openFlashcardsReview(filter string) {
+	a.startFlashcardsReview(filter, func(deck flashcards.Deck) []flashcards.DeckCard {
+		if filter == "" {
+			return deck.Cards
+		}
+		return flashcards.FilterCards(deck, filter)
+	})
+}
+
+// startFlashcardsReview starts a review of the cards that pick gives. The
+// label is the text that the review shows as its filter.
+func (a *App) startFlashcardsReview(filter string, pick func(flashcards.Deck) []flashcards.DeckCard) {
 	v, err := backend.FlashcardVault(a.backend)
 	if err != nil {
 		a.notifyError(err.Error())
@@ -101,10 +112,7 @@ func (a *App) openFlashcardsReview(filter string) {
 		a.notifyError("zn cannot read the cards: " + err.Error())
 		return
 	}
-	cards := deck.Cards
-	if filter != "" {
-		cards = flashcards.FilterCards(deck, filter)
-	}
+	cards := pick(deck)
 	queue, err := flashcards.BuildQueue(v, s, cards, now)
 	if err != nil {
 		a.notifyError("zn cannot build the review: " + err.Error())

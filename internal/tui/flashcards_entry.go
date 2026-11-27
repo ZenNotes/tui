@@ -13,8 +13,6 @@ import (
 // row, the note action and the guards. It adds nothing when the feature is
 // off.
 
-const flashcardsViewsMessage = "The flashcards list and review are not in this version yet."
-
 // flashcardsLocalOn tells if the open vault is local and has the feature on.
 // The sidebar row, the palette entries, the help section and the note action
 // need both.
@@ -71,8 +69,7 @@ func (a *App) flashcardsDueCount() int {
 	return a.idx.flashcardsDue
 }
 
-// openFlashcards opens the flashcards list. The list view is not in this
-// version yet.
+// openFlashcards opens the flashcards list.
 func (a *App) openFlashcards() {
 	ok, err := a.flashcardsGate()
 	if err != nil {
@@ -80,7 +77,7 @@ func (a *App) openFlashcards() {
 		return
 	}
 	if ok {
-		a.notify(flashcardsViewsMessage)
+		a.openVirtual(tabFlashcards, func() view { return &flashcardsView{} })
 	}
 }
 

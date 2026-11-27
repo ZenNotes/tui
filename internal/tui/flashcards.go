@@ -58,7 +58,7 @@ func (a *App) flashcardsCommand(cmd vim.ExCommand) error {
 		a.openFlashcardsReview(strings.Join(fields[1:], " "))
 		return nil
 	}
-	a.notify(flashcardsViewsMessage)
+	a.openFlashcards()
 	return nil
 }
 
