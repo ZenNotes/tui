@@ -30,7 +30,7 @@ func (s *Store) Load(id string) (PageState, error) {
 // file again first, so a later review from another client is not lost. It
 // writes nothing when the file has an unknown version.
 func (s *Store) Save(p PageState) error {
-	merged := PageState{ID: p.ID, Path: p.Path, Cards: map[string]CardRecord{}}
+	merged := PageState{ID: p.ID, Path: p.Path, MissingSince: p.MissingSince, Cards: map[string]CardRecord{}}
 	data, err := s.v.ReadFlashcardState(p.ID)
 	switch {
 	case err == nil:
@@ -59,7 +59,7 @@ func (s *Store) Save(p PageState) error {
 // mergeRecord keeps the state with the later last review. It joins the logs
 // by time, drops duplicates, and keeps the newest entries.
 func mergeRecord(disk, mine CardRecord) CardRecord {
-	out := CardRecord{State: mine.State}
+	out := CardRecord{State: mine.State, MissingSince: mine.MissingSince}
 	if disk.State.LastReview.After(mine.State.LastReview) {
 		out.State = disk.State
 	}

@@ -4,8 +4,36 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
+
+// stamp is a time in a state file. A null value, an empty string and the zero
+// time all mean that the value is clear.
+type stamp time.Time
+
+func toStamp(t time.Time) *stamp {
+	if t.IsZero() {
+		return nil
+	}
+	s := stamp(t)
+	return &s
+}
+
+func (s stamp) MarshalJSON() ([]byte, error) { return time.Time(s).MarshalJSON() }
+
+func (s *stamp) UnmarshalJSON(b []byte) error {
+	if t := strings.TrimSpace(string(b)); t == "null" || t == `""` {
+		*s = stamp{}
+		return nil
+	}
+	var t time.Time
+	if err := t.UnmarshalJSON(b); err != nil {
+		return err
+	}
+	*s = stamp(t)
+	return nil
+}
 
 // StateVersion is the version of the page state file that zn reads and writes.
 const StateVersion = 1
@@ -21,6 +49,9 @@ var ErrUnknownVersion = errors.New("flashcard state file has an unknown version"
 type CardRecord struct {
 	State CardState
 	Log   []LogEntry
+	// MissingSince is the time of the first scan that did not find the card.
+	// The zero time means that the card is not missing.
+	MissingSince time.Time
 }
 
 // PageState is the state of all the cards of one page. The map key is the
@@ -29,13 +60,17 @@ type PageState struct {
 	ID    string
 	Path  string
 	Cards map[string]CardRecord
+	// MissingSince is the time of the first scan that did not find the page.
+	// The zero time means that the page is not missing.
+	MissingSince time.Time
 }
 
 type fileState struct {
-	Version int                 `json:"version"`
-	ID      string              `json:"id"`
-	Path    string              `json:"path"`
-	Cards   map[string]fileCard `json:"cards"`
+	Version      int                 `json:"version"`
+	ID           string              `json:"id"`
+	Path         string              `json:"path"`
+	MissingSince *stamp              `json:"missingSince,omitempty"`
+	Cards        map[string]fileCard `json:"cards"`
 }
 
 type fileCard struct {
@@ -46,6 +81,8 @@ type fileCard struct {
 	Lapses     int          `json:"lapses"`
 	FSRS       fileFSRS     `json:"fsrs"`
 	Log        []fileLogRow `json:"log"`
+
+	MissingSince *stamp `json:"missingSince,omitempty"`
 }
 
 type fileFSRS struct {
@@ -78,6 +115,7 @@ func parsePhase(s string) (Phase, error) {
 // encodeState gives the bytes of a state file.
 func encodeState(p PageState) ([]byte, error) {
 	out := fileState{Version: StateVersion, ID: p.ID, Path: p.Path, Cards: map[string]fileCard{}}
+	out.MissingSince = toStamp(p.MissingSince)
 	for key, rec := range p.Cards {
 		c := fileCard{
 			Phase:      rec.State.Phase.String(),
@@ -91,7 +129,8 @@ func encodeState(p PageState) ([]byte, error) {
 				ScheduledDays:  rec.State.ScheduledDays,
 				RemainingSteps: rec.State.RemainingSteps,
 			},
-			Log: []fileLogRow{},
+			Log:          []fileLogRow{},
+			MissingSince: toStamp(rec.MissingSince),
 		}
 		for _, e := range rec.Log {
 			c.Log = append(c.Log, fileLogRow{
@@ -121,6 +160,9 @@ func decodeState(data []byte) (PageState, error) {
 		return PageState{}, fmt.Errorf("flashcard state file is not valid: %w", err)
 	}
 	out := PageState{ID: in.ID, Path: in.Path, Cards: map[string]CardRecord{}}
+	if in.MissingSince != nil {
+		out.MissingSince = time.Time(*in.MissingSince)
+	}
 	for key, c := range in.Cards {
 		ph, err := parsePhase(c.Phase)
 		if err != nil {
@@ -131,6 +173,9 @@ func decodeState(data []byte) (PageState, error) {
 			Stability: c.FSRS.Stability, Difficulty: c.FSRS.Difficulty,
 			ScheduledDays: c.FSRS.ScheduledDays, RemainingSteps: c.FSRS.RemainingSteps,
 		}}
+		if c.MissingSince != nil {
+			rec.MissingSince = time.Time(*c.MissingSince)
+		}
 		for _, r := range c.Log {
 			lp, err := parsePhase(r.Phase)
 			if err != nil {
