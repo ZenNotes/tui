@@ -18,6 +18,10 @@ type Deck struct {
 	NotCards []string      // paths of pages with no flashcard key
 	Problems []DeckProblem // pages that have a problem
 	Orphans  []Orphan      // state with no page, or with no card
+
+	// pages holds each valid page by path. The groups, the filters and the
+	// sorts read the fields and the title from it.
+	pages map[string]Page
 }
 
 // DeckCard is one card of a valid page.
@@ -43,7 +47,7 @@ type Orphan struct {
 // state file. It writes a state file only to set or clear missingSince and to
 // prune old state. It never writes or removes a file with an unknown version.
 func Scan(v *vault.Vault, _ Settings, now time.Time) (Deck, error) {
-	deck := Deck{}
+	deck := Deck{pages: map[string]Page{}}
 	paths, err := v.ListCardPages()
 	if err != nil {
 		return deck, err
@@ -170,6 +174,7 @@ func Scan(v *vault.Vault, _ Settings, now time.Time) (Deck, error) {
 	}
 
 	for _, pg := range valid {
+		deck.pages[pg.Path] = pg
 		var rec map[string]CardRecord
 		if pg.ID != "" {
 			if st, ok := states[pg.ID]; ok && owner[pg.ID] == pg.Path {
