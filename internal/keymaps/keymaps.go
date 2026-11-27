@@ -135,6 +135,7 @@ var Catalog = []Entry{
 	{"flashcards.reviewEasy", "flashcards", "4", "Flashcards review: grade Easy"},
 	{"flashcards.reviewUndo", "flashcards", "u", "Flashcards review: undo the last grade"},
 	{"flashcards.reviewEdit", "flashcards", "e", "Flashcards review: edit the card"},
+	{"flashcards.makeCloze", "flashcards", "C", "New flashcard: make a cloze from the selection (Vim visual mode)"},
 }
 
 // Resolver answers "what is this action bound to" with overrides applied.

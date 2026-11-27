@@ -27,6 +27,7 @@ var flashcardDefaults = []struct {
 	{"flashcards.reviewEasy", "review", "4"},
 	{"flashcards.reviewUndo", "review", "u"},
 	{"flashcards.reviewEdit", "review", "e"},
+	{"flashcards.makeCloze", "popup", "C"},
 }
 
 func firstKey(binding string) string {
@@ -215,5 +216,26 @@ func TestFlashcardKeysHaveNoUnplannedCollision(t *testing.T) {
 					want.id, want.key, e.ID, e.DefaultBinding)
 			}
 		}
+	}
+}
+
+// The popup action "Make cloze" is a zn-only id in the flashcards group. Its
+// default key is C, and it acts only in Vim visual mode in the popup.
+func TestFlashcardMakeClozeKey(t *testing.T) {
+	e, ok := entryByID("flashcards.makeCloze")
+	if !ok {
+		t.Fatal("the catalog has no id flashcards.makeCloze")
+	}
+	if e.Group != "flashcards" {
+		t.Errorf("the group of flashcards.makeCloze is %q, want %q", e.Group, "flashcards")
+	}
+	if e.DefaultBinding != "C" {
+		t.Errorf("the default key of flashcards.makeCloze is %q, want %q", e.DefaultBinding, "C")
+	}
+	if got := NewResolver(nil).Binding("flashcards.makeCloze"); got != "C" {
+		t.Errorf("the key of flashcards.makeCloze is %q, want %q", got, "C")
+	}
+	if got := NewResolver(map[string]string{"flashcards.makeCloze": "K"}).Binding("flashcards.makeCloze"); got != "K" {
+		t.Errorf("the remapped key is %q, want %q", got, "K")
 	}
 }

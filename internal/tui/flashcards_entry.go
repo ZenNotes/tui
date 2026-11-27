@@ -156,3 +156,19 @@ func (a *App) moveNoteToFlashcards(path, cardType string) {
 	a.notify("Moved to flashcards: " + next)
 	a.refreshIndex()
 }
+
+// cardPageVault gives the local vault when rel is a card page of a vault
+// that has a flashcards object. The note API refuses such a page, so the
+// editor reads and writes it through the card page API. It gives nil for any
+// other path.
+func cardPageVault(b backend.Backend, rel string) *vault.Vault {
+	v, err := backend.FlashcardVault(b)
+	if err != nil || !v.Settings().FlashcardsObject {
+		return nil
+	}
+	top, _, _ := strings.Cut(strings.ReplaceAll(rel, "\\", "/"), "/")
+	if top != vault.CardFolderName {
+		return nil
+	}
+	return v
+}

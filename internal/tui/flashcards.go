@@ -50,6 +50,10 @@ func (a *App) flashcardsCommand(cmd vim.ExCommand) error {
 	if err != nil || !ok {
 		return err
 	}
+	if strings.ToLower(cmd.Name) == "flashcard" && arg == "new" {
+		a.openFlashcardPopup()
+		return nil
+	}
 	a.notify(flashcardsViewsMessage)
 	return nil
 }
