@@ -345,6 +345,9 @@ func (a *App) commandTable() []command {
 				a.openHelp()
 			case "settings":
 				a.openSettings()
+			case "flashcards":
+				_, err := a.flashcardsGate()
+				return err
 			case "board", "kanban", "calendar", "list":
 				a.openTasks()
 				if t := a.activeTab(); t != nil {
@@ -398,6 +401,9 @@ func (a *App) commandTable() []command {
 				}
 			}
 			return fmt.Errorf("no template named %q", name)
+		}},
+		{names: []string{"flashcards", "flashcard"}, title: "Flashcards", run: func(a *App, _ *noteBuffer, cmd vim.ExCommand) error {
+			return a.flashcardsCommand(cmd)
 		}},
 		{names: []string{"daily", "today"}, title: "Open today's daily note", palette: true, run: func(a *App, _ *noteBuffer, cmd vim.ExCommand) error {
 			return a.periodicCommand(periodic.Daily, cmd.Args)
