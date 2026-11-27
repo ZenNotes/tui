@@ -41,7 +41,7 @@ func (v *Vault) SwitchPrimaryMode(target PrimaryNotesLocation) ([]string, error)
 			if _, err := os.Lstat(to); err == nil {
 				return nil, fmt.Errorf("%s already exists at the vault root; move or rename it first", e.Name())
 			}
-			if _, reserved := hidden[e.Name()]; reserved {
+			if _, reserved := hidden[e.Name()]; reserved || v.isCardTopName(e.Name(), paths) {
 				return nil, fmt.Errorf("%s inside the inbox clashes with a system folder name at the root", e.Name())
 			}
 			plan = append(plan, [2]string{from, to})
@@ -56,7 +56,7 @@ func (v *Vault) SwitchPrimaryMode(target PrimaryNotesLocation) ([]string, error)
 			if strings.HasPrefix(name, ".") {
 				continue
 			}
-			if _, reserved := hidden[name]; reserved {
+			if _, reserved := hidden[name]; reserved || v.isCardTopName(name, paths) {
 				continue
 			}
 			if name == inboxDir || strings.HasPrefix(inboxDir, name+"/") {
