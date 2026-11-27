@@ -54,6 +54,10 @@ func (a *App) flashcardsCommand(cmd vim.ExCommand) error {
 		a.openFlashcardPopup()
 		return nil
 	}
+	if fields := strings.Fields(cmd.Args); len(fields) > 0 && strings.ToLower(cmd.Name) != "flashcard" && strings.EqualFold(fields[0], "review") {
+		a.openFlashcardsReview(strings.Join(fields[1:], " "))
+		return nil
+	}
 	a.notify(flashcardsViewsMessage)
 	return nil
 }

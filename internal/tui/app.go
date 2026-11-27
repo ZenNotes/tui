@@ -353,6 +353,12 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case flashcardCreatedMsg:
 		m.popup.finishSave(a, m)
 		return a, a.flush()
+	case reviewGradedMsg:
+		m.view.finishGrade(a, m)
+		return a, a.flush()
+	case reviewUndoneMsg:
+		m.view.finishUndo(a, m)
+		return a, a.flush()
 	case versionDetailsMsg:
 		a.finishVersionDetails(m)
 		return a, a.flush()

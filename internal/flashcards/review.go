@@ -157,6 +157,23 @@ func (s *Session) Grade(g Grade, now time.Time) error {
 	return nil
 }
 
+// Skip drops the card that shows at now from the session. It writes nothing,
+// so the card shows again in a later session. The review view uses it for a
+// card whose page is deleted or has changed so that the card is gone.
+func (s *Session) Skip(now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.busy {
+		return ErrBusy
+	}
+	i := s.pick(now)
+	if i < 0 {
+		return ErrNoCard
+	}
+	s.items[i].done = true
+	return nil
+}
+
 // written is the result of the write of one grade.
 type written struct {
 	id    string
