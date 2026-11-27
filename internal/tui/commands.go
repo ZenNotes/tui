@@ -9,8 +9,10 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/ZenNotes/tui/internal/backend"
 	"github.com/ZenNotes/tui/internal/config"
 	"github.com/ZenNotes/tui/internal/database"
+	"github.com/ZenNotes/tui/internal/keymaps"
 	"github.com/ZenNotes/tui/internal/periodic"
 	"github.com/ZenNotes/tui/internal/search"
 	"github.com/ZenNotes/tui/internal/themes"
@@ -804,6 +806,9 @@ func (a *App) completeEx(text string) (string, []string) {
 		cands = []string{"-1", "+1", "first", "last"}
 	case "bind", "map", "unbind":
 		for _, e := range a.keymap.Entries() {
+			if !a.keymapEntryVisible(e) {
+				continue
+			}
 			cands = append(cands, e.ID)
 		}
 	case "mouse":
@@ -918,9 +923,21 @@ func (a *App) openCommandPalette() {
 	}}
 }
 
+// keymapEntryVisible hides the flashcards keys unless the open vault is local
+// and has the flashcards feature on. The resolver still accepts these ids.
+func (a *App) keymapEntryVisible(e keymaps.Entry) bool {
+	if e.Group != "flashcards" {
+		return true
+	}
+	return a.opts.Target.Kind == backend.KindLocal && a.idx != nil && a.idx.settings.FlashcardsEnabled
+}
+
 func (a *App) openKeymapList() {
 	items := []paletteItem{}
 	for _, e := range a.keymap.Entries() {
+		if !a.keymapEntryVisible(e) {
+			continue
+		}
 		binding := e.DefaultBinding
 		if binding == "" {
 			binding = "(unbound)"
