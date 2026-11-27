@@ -423,7 +423,6 @@ func TestCtrlSWritesBasicPage(t *testing.T) {
 // AC58, with the field of the example. The Fields step is complete only
 // after the step that builds it.
 func TestCtrlSWritesBasicPageWithField(t *testing.T) {
-	t.Skip("the Fields step of the popup comes in the next commit")
 	a, root := popApp(t)
 	popOpen(t, a)
 	popBasic(t, a, "F", "B")
@@ -498,7 +497,6 @@ func TestCtrlEOpensFullEditor(t *testing.T) {
 // AC61 through the popup: the fields keep the chosen order, and the values
 // use the YAMLValue quoting. The page has no flashcard-id.
 func TestPopupFieldOrderOnSave(t *testing.T) {
-	t.Skip("the Fields step of the popup comes in the next commit")
 	a, root := popApp(t)
 	popOpen(t, a)
 	popBasic(t, a, "F", "B")

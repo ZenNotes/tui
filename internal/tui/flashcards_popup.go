@@ -8,7 +8,6 @@ import (
 
 	"github.com/ZenNotes/tui/internal/backend"
 	"github.com/ZenNotes/tui/internal/flashcards"
-	"github.com/ZenNotes/tui/internal/termsafe"
 	"github.com/ZenNotes/tui/internal/vim"
 )
 
@@ -55,9 +54,9 @@ type flashcardPopup struct {
 	back  *vim.Editor
 	text  *vim.Editor
 
-	// The Fields step. The input is a stub that keeps the chosen fields.
-	fields     []flashcards.Field
-	fieldInput textInput
+	// The Fields step. The state of the lists is in flashcards_fields.go.
+	fields []flashcards.Field
+	fi     fieldsState
 
 	saving    bool
 	saved     bool
@@ -96,6 +95,7 @@ func (a *App) openFlashcardPopup() {
 		}
 	}
 	p.resetContent(a)
+	p.fi.load(a)
 	a.overlay = p
 }
 
@@ -347,22 +347,6 @@ func (p *flashcardPopup) makeCloze(ed *vim.Editor) bool {
 	return true
 }
 
-func (p *flashcardPopup) fieldsKey(a *App, k vim.Key) {
-	switch {
-	case k.Is("esc"):
-		p.cancel(a)
-	case k.Is("shift+tab"):
-		p.step = popupContent
-		if p.cardType == "cloze" {
-			p.focus = focusText
-		} else {
-			p.focus = focusBack
-		}
-	default:
-		p.fieldInput.handle(k)
-	}
-}
-
 // save checks the card and starts the write. A part that is not valid shows
 // the message and gets the focus. The write runs in a queued command.
 func (p *flashcardPopup) save(a *App, edit bool) {
@@ -462,7 +446,11 @@ func (p *flashcardPopup) render(a *App, w, h int) string {
 	case p.step == popupContent:
 		lines = append(lines, p.renderContent(a, inner, at)...)
 	default:
-		lines = append(lines, p.renderFields(a, inner, at)...)
+		budget := h - th.Overlay.GetVerticalFrameSize() - titleH
+		if p.saving {
+			budget--
+		}
+		lines = append(lines, p.renderFields(a, inner, budget, at)...)
 	}
 	if p.saving {
 		lines = append(lines, th.Muted.Render("Saving the card…"))
@@ -537,22 +525,5 @@ func (p *flashcardPopup) renderContent(a *App, inner int, at func(col, row int) 
 		hint = "Tab: fields · Ctrl+S: save · Ctrl+E: save and edit · Esc: cancel"
 	}
 	lines = append(lines, th.Muted.Render(truncateCells(hint, inner)))
-	return lines
-}
-
-func (p *flashcardPopup) renderFields(a *App, inner int, at func(col, row int) cursorState) []string {
-	th := a.theme
-	prompt := "› "
-	fieldW := inner - lipgloss.Width(prompt)
-	lines := []string{prompt + p.fieldInput.render(fieldW)}
-	p.cur = at(lipgloss.Width(prompt)+p.fieldInput.cell(fieldW), 0)
-	lines = append(lines, th.Muted.Render(strings.Repeat("─", inner)))
-	if len(p.fields) == 0 {
-		lines = append(lines, th.Muted.Render("The card has no fields."))
-	}
-	for _, f := range p.fields {
-		lines = append(lines, truncateCells(termsafe.Line(f.Key+": "+f.Value), inner))
-	}
-	lines = append(lines, th.Muted.Render("Shift+Tab: back · Ctrl+S: save · Esc: cancel"))
 	return lines
 }
