@@ -50,7 +50,7 @@ func (a *App) flashcardsCommand(cmd vim.ExCommand) error {
 	if err != nil || !ok {
 		return err
 	}
-	a.notify("The flashcards list and review are not in this version yet.")
+	a.notify(flashcardsViewsMessage)
 	return nil
 }
 

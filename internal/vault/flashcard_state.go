@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 )
 
 // flashcardStateDirName is the folder of the state files. It is under the
@@ -13,6 +14,24 @@ import (
 const flashcardStateDirName = "flashcards"
 
 const flashcardStateSuffix = ".json"
+
+// stateReadHook is a seam for tests. It is nil in normal use. A test sets it
+// to count the reads under the state folder.
+var stateReadHook atomic.Pointer[func(path string)]
+
+// SetFlashcardStateReadHook sets a function that runs before each read of the
+// state folder or of a state file. It gives a function that removes the hook.
+// Tests use it to show that zn reads no state when the feature is off.
+func SetFlashcardStateReadHook(fn func(path string)) (restore func()) {
+	prev := stateReadHook.Swap(&fn)
+	return func() { stateReadHook.Store(prev) }
+}
+
+func noteFlashcardStateRead(path string) {
+	if fn := stateReadHook.Load(); fn != nil && *fn != nil {
+		(*fn)(path)
+	}
+}
 
 var flashcardStateIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
@@ -32,6 +51,7 @@ func (v *Vault) ReadFlashcardState(id string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	noteFlashcardStateRead(abs)
 	return os.ReadFile(abs)
 }
 
@@ -47,7 +67,9 @@ func (v *Vault) WriteFlashcardState(id string, data []byte) error {
 // ListFlashcardStates gives the ids of the state files. The ids have no
 // extension. A folder that does not exist gives an empty list.
 func (v *Vault) ListFlashcardStates() ([]string, error) {
-	entries, err := os.ReadDir(filepath.Join(v.root, InternalVaultDir, flashcardStateDirName))
+	dir := filepath.Join(v.root, InternalVaultDir, flashcardStateDirName)
+	noteFlashcardStateRead(dir)
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return []string{}, nil

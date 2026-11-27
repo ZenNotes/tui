@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ZenNotes/tui/internal/flashcards"
 	"github.com/ZenNotes/tui/internal/periodic"
 	"github.com/ZenNotes/tui/internal/search"
 	"github.com/ZenNotes/tui/internal/templates"
@@ -26,6 +27,11 @@ type index struct {
 	search   []search.Entry
 	loadedAt time.Time
 	tasksAt  time.Time
+
+	// deck and flashcardsDue come from the flashcards scan. They stay empty
+	// unless the feature is on in a local vault.
+	deck          *flashcards.Deck
+	flashcardsDue int
 }
 
 type tagCount struct {
@@ -75,6 +81,7 @@ func (a *App) loadIndexCmd() tea.Cmd {
 		idx.primary = desc.PrimaryNotesLocation
 		idx.tags = countTags(notes, settings.TemplateFolder)
 		idx.search = search.Index(notes)
+		idx.scanFlashcards(b)
 		idx.loadedAt = time.Now()
 		return indexLoadedMsg{epoch: epoch, idx: idx}
 	}

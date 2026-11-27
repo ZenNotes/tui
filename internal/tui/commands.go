@@ -916,6 +916,12 @@ func (a *App) openCommandPalette() {
 		{label: "New quick note", id: "quicknote"},
 		{label: "Hint mode", detail: "Space h", id: "hints"},
 	}
+	if a.flashcardsLocalOn() {
+		extra = append(extra,
+			paletteItem{label: "Review flashcards", detail: ":flashcards review", id: "flashcards review"},
+			paletteItem{label: "New flashcard", detail: ":flashcard new", id: "flashcard new"},
+		)
+	}
 	items = append(items, extra...)
 	a.overlay = &palette{title: "Commands", placeholder: "Command", items: items, filtered: items, onSelect: func(a *App, it paletteItem) {
 		switch it.id {
