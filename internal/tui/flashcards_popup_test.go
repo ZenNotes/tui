@@ -27,7 +27,7 @@ import (
 var popMakeClozeKey = vim.R('C')
 
 // popApp makes an app with the feature on and the card folder in place.
-func popApp(t *testing.T) (*App, string) {
+func popApp(t testing.TB) (*App, string) {
 	t.Helper()
 	a, root := fcOnApp(t)
 	a.prefs.VimMode = false
@@ -40,7 +40,7 @@ func popApp(t *testing.T) (*App, string) {
 }
 
 // popOpen opens the popup with the ex command.
-func popOpen(t *testing.T, a *App) {
+func popOpen(t testing.TB, a *App) {
 	t.Helper()
 	a.message, a.messageErr = "", false
 	fcEx(a, "flashcard", "new")
@@ -50,7 +50,7 @@ func popOpen(t *testing.T, a *App) {
 }
 
 // popPress sends one key to the popup.
-func popPress(t *testing.T, a *App, k vim.Key) {
+func popPress(t testing.TB, a *App, k vim.Key) {
 	t.Helper()
 	if a.overlay == nil {
 		t.Fatalf("no overlay for the key %+v", k)
@@ -58,21 +58,21 @@ func popPress(t *testing.T, a *App, k vim.Key) {
 	a.overlay.handleKey(a, k)
 }
 
-func popEnter(t *testing.T, a *App) { t.Helper(); popPress(t, a, vim.Key{Name: "enter"}) }
-func popTab(t *testing.T, a *App)   { t.Helper(); popPress(t, a, vim.Key{Name: "tab"}) }
+func popEnter(t testing.TB, a *App) { t.Helper(); popPress(t, a, vim.Key{Name: "enter"}) }
+func popTab(t testing.TB, a *App)   { t.Helper(); popPress(t, a, vim.Key{Name: "tab"}) }
 func popShiftTab(t *testing.T, a *App) {
 	t.Helper()
 	popPress(t, a, vim.Key{Name: "tab", Shift: true})
 }
 func popEsc(t *testing.T, a *App)  { t.Helper(); popPress(t, a, vim.Key{Name: "esc"}) }
-func popSave(t *testing.T, a *App) { t.Helper(); popPress(t, a, vim.Ctrl('s')) }
+func popSave(t testing.TB, a *App) { t.Helper(); popPress(t, a, vim.Ctrl('s')) }
 func popOpenEditor(t *testing.T, a *App) {
 	t.Helper()
 	popPress(t, a, vim.Ctrl('e'))
 }
 
 // popType types text in the focused input of the popup.
-func popType(t *testing.T, a *App, text string) {
+func popType(t testing.TB, a *App, text string) {
 	t.Helper()
 	for _, r := range text {
 		if r == '\n' {
@@ -85,7 +85,7 @@ func popType(t *testing.T, a *App, text string) {
 
 // popSettle runs the queued commands and gives their results to the app, as
 // the Bubble Tea loop does. A command that does not end soon is dropped.
-func popSettle(t *testing.T, a *App) {
+func popSettle(t testing.TB, a *App) {
 	t.Helper()
 	var run func(cmd tea.Cmd, depth int)
 	run = func(cmd tea.Cmd, depth int) {
@@ -199,7 +199,7 @@ func popLines(text string) []string {
 }
 
 // popChooseType picks a card type at the Type step: type the name, then Enter.
-func popChooseType(t *testing.T, a *App, name string) {
+func popChooseType(t testing.TB, a *App, name string) {
 	t.Helper()
 	popType(t, a, name)
 	popEnter(t, a)
@@ -207,7 +207,7 @@ func popChooseType(t *testing.T, a *App, name string) {
 
 // popBasic fills a basic card: type, front, Enter, back. The focus stays in
 // the Back input.
-func popBasic(t *testing.T, a *App, front, back string) {
+func popBasic(t testing.TB, a *App, front, back string) {
 	t.Helper()
 	popChooseType(t, a, "basic")
 	popType(t, a, front)

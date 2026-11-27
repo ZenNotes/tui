@@ -23,7 +23,7 @@ const (
 func fcVaultPath(root string) string { return filepath.Join(root, ".zennotes", "vault.json") }
 
 // fcWriteVaultJSON writes vault.json with the given text.
-func fcWriteVaultJSON(t *testing.T, root, text string) {
+func fcWriteVaultJSON(t testing.TB, root, text string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Join(root, ".zennotes"), 0o755); err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func fcVaultBytes(t *testing.T, root string) []byte {
 }
 
 // fcReload loads the index again, as the queued refresh does.
-func fcReload(t *testing.T, a *App) {
+func fcReload(t testing.TB, a *App) {
 	t.Helper()
 	m := a.loadIndexCmd()().(indexLoadedMsg)
 	if m.err != nil {

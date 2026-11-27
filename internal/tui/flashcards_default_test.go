@@ -17,7 +17,7 @@ import (
 const fcOnVaultJSON = `{"flashcards": {"enabled": true}}`
 
 // fcWriteFile writes a file under the vault and makes the folders.
-func fcWriteFile(t *testing.T, root, rel, text string) {
+func fcWriteFile(t testing.TB, root, rel, text string) {
 	t.Helper()
 	abs := filepath.Join(root, filepath.FromSlash(rel))
 	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
@@ -40,7 +40,7 @@ func fcLoadTasks(t *testing.T, a *App) {
 }
 
 // fcOnApp makes an app over a vault with the feature on.
-func fcOnApp(t *testing.T) (*App, string) {
+func fcOnApp(t testing.TB) (*App, string) {
 	t.Helper()
 	a, root := newFeatureTestApp(t)
 	fcWriteVaultJSON(t, root, fcOnVaultJSON)

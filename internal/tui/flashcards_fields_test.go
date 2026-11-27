@@ -20,7 +20,7 @@ import (
 // one line, for example "field  4".
 
 // fldCardPage writes one card page with the frontmatter lines and a body.
-func fldCardPage(t *testing.T, root, name, front, body string) {
+func fldCardPage(t testing.TB, root, name, front, body string) {
 	t.Helper()
 	text := "---\nflashcard: basic\n" + front + "---\n" + body
 	p := filepath.Join(root, "flashcards", name+".md")
@@ -33,14 +33,14 @@ func fldCardPage(t *testing.T, root, name, front, body string) {
 }
 
 // fldPage writes a card page with the one field line and a plain body.
-func fldPage(t *testing.T, root, name, front string) {
+func fldPage(t testing.TB, root, name, front string) {
 	t.Helper()
 	fldCardPage(t, root, name, front, "Q\n?\nA\n")
 }
 
 // fldOpenFields opens the popup, fills a basic card and goes to the Fields
 // step with Tab.
-func fldOpenFields(t *testing.T, a *App) {
+func fldOpenFields(t testing.TB, a *App) {
 	t.Helper()
 	popOpen(t, a)
 	popBasic(t, a, "F", "B")

@@ -10,7 +10,7 @@ import (
 	"github.com/ZenNotes/tui/internal/config"
 )
 
-func newFeatureTestApp(t *testing.T) (*App, string) {
+func newFeatureTestApp(t testing.TB) (*App, string) {
 	t.Helper()
 	t.Setenv("ZENNOTES_CONFIG_DIR", t.TempDir())
 	root := t.TempDir()
