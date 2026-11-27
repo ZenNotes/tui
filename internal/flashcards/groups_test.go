@@ -6,6 +6,21 @@ import (
 	"time"
 )
 
+func TestCardFieldsGivesACopy(t *testing.T) {
+	d := Deck{pages: map[string]Page{"a.md": {Fields: map[string][]string{"field": {"x"}}}}}
+	got := d.CardFields(DeckCard{Path: "a.md"})
+	if len(got["field"]) != 1 || got["field"][0] != "x" {
+		t.Fatalf("CardFields = %v, want field x", got)
+	}
+	got["field"][0] = "changed"
+	if d.pages["a.md"].Fields["field"][0] != "x" {
+		t.Fatal("CardFields must give a copy")
+	}
+	if n := len(d.CardFields(DeckCard{Path: "none.md"})); n != 0 {
+		t.Fatalf("an unknown card has %d fields, want 0", n)
+	}
+}
+
 // These tests check the groups and the sorts of the flashcards list. They
 // build a Deck with Scan and use this surface of the package:
 //

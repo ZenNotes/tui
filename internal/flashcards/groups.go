@@ -105,6 +105,16 @@ func GroupCards(d Deck, key string, now time.Time) Grouping {
 	return g
 }
 
+// CardFields gives the fields of the page of a card, with lower-case keys.
+// The result is a copy. A card that the deck does not know has no fields.
+func (d Deck) CardFields(c DeckCard) map[string][]string {
+	out := map[string][]string{}
+	for key, values := range d.pages[c.Path].Fields {
+		out[key] = append([]string(nil), values...)
+	}
+	return out
+}
+
 // GroupKeys gives the keys that the user can choose to group by: folder and
 // each field key of the deck. It never gives tags.
 func GroupKeys(d Deck) []string {

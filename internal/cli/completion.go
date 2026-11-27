@@ -84,6 +84,11 @@ func completionCandidates(words []string) []string {
 	default:
 		name, args, _ := parseCommand(before)
 		specs := commandSpecs()
+		// The flashcard commands are hidden until the opened vault has the feature on.
+		hidden := !flashcardsShown(args)
+		if hidden && (name == "flashcard" || strings.HasPrefix(name, "flashcard ")) {
+			return nil
+		}
 		if strings.HasPrefix(prefix, "-") {
 			flags := globalFlagSpecs()
 			for flag, takesValue := range specs[name].Flags {
@@ -93,7 +98,11 @@ func completionCandidates(words []string) []string {
 				candidates = append(candidates, "--"+flag)
 			}
 		} else if name == "" {
-			candidates = commandRoots()
+			for _, root := range commandRoots() {
+				if root != "flashcard" || !hidden {
+					candidates = append(candidates, root)
+				}
+			}
 		} else {
 			for key := range specs {
 				if strings.HasPrefix(key, name+" ") {

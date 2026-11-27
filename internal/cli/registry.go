@@ -21,7 +21,7 @@ func globalFlagSpecs() map[string]bool {
 
 func commandSpecs() map[string]commandSpec {
 	out := map[string]commandSpec{}
-	for _, section := range helpSections {
+	for _, section := range append(append([]helpSection{}, helpSections...), flashcardHelpSection) {
 		for _, row := range section.rows {
 			parts := strings.Fields(row.name)
 			name := parts[0]
@@ -102,7 +102,18 @@ func parseCommand(argv []string) (string, Args, error) {
 		}
 	}
 	if !found {
-		return root, args, fmt.Errorf("unknown command %q.%s Run `zn --help` for commands", root, suggestion(root, commandRoots()))
+		// The hint must not name `flashcard` while the feature is off.
+		choices := commandRoots()
+		if !flashcardsShown(args) {
+			kept := choices[:0]
+			for _, choice := range choices {
+				if choice != "flashcard" {
+					kept = append(kept, choice)
+				}
+			}
+			choices = kept
+		}
+		return root, args, fmt.Errorf("unknown command %q.%s Run `zn --help` for commands", root, suggestion(root, choices))
 	}
 	for i < len(argv) {
 		if argv[i] == "--" {
