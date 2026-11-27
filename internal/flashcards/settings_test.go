@@ -285,6 +285,25 @@ func TestOneBadValueDoesNotChangeOthers(t *testing.T) {
 	}
 }
 
+func TestProblemKeysAreTheDottedPathInVaultJSON(t *testing.T) {
+	_, problems := parse(t, object(`"newPerDay":-1,"fsrs":{"desiredRetention":2,"maximumIntervalDays":0,"weights":[1],"learningSteps":["30h"],"relearningSteps":["x"]}`))
+	got := []string{}
+	for _, p := range problems {
+		got = append(got, p.Key)
+	}
+	want := []string{
+		"flashcards.newPerDay",
+		"flashcards.fsrs.desiredRetention",
+		"flashcards.fsrs.maximumIntervalDays",
+		"flashcards.fsrs.weights",
+		"flashcards.fsrs.learningSteps",
+		"flashcards.fsrs.relearningSteps",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("problem keys = %v, want %v", got, want)
+	}
+}
+
 func TestEnabledFollowsTheJSONBoolean(t *testing.T) {
 	for text, want := range map[string]bool{
 		object(`"enabled":true`):  true,

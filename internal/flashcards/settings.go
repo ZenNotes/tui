@@ -91,9 +91,9 @@ func ParseSettings(raw map[string]any) (Settings, []Problem) {
 			problems = append(problems, newProblem("flashcards.groupBy", v, "must be a frontmatter key that is not reserved"))
 		}
 	}
-	s.NewPerDay = intIn(obj, "newPerDay", 0, 9999, s.NewPerDay, &problems)
-	s.ReviewsPerDay = intIn(obj, "reviewsPerDay", 0, 99999, s.ReviewsPerDay, &problems)
-	s.DayStartHour = intIn(obj, "dayStartHour", 0, 23, s.DayStartHour, &problems)
+	s.NewPerDay = intIn(obj, "flashcards", "newPerDay", 0, 9999, s.NewPerDay, &problems)
+	s.ReviewsPerDay = intIn(obj, "flashcards", "reviewsPerDay", 0, 99999, s.ReviewsPerDay, &problems)
+	s.DayStartHour = intIn(obj, "flashcards", "dayStartHour", 0, 23, s.DayStartHour, &problems)
 
 	fv, present := obj["fsrs"]
 	if !present {
@@ -110,7 +110,7 @@ func ParseSettings(raw map[string]any) (Settings, []Problem) {
 			problems = append(problems, newProblem("flashcards.fsrs.desiredRetention", v, "must be a number from 0.7 to 0.99"))
 		}
 	}
-	s.FSRS.MaximumIntervalDays = intIn(fobj, "maximumIntervalDays", 1, 36500, s.FSRS.MaximumIntervalDays, &problems)
+	s.FSRS.MaximumIntervalDays = intIn(fobj, "flashcards.fsrs", "maximumIntervalDays", 1, 36500, s.FSRS.MaximumIntervalDays, &problems)
 	if v, ok := fobj["weights"]; ok {
 		if w, ok := parseWeights(v); ok {
 			s.FSRS.Weights = w
@@ -132,7 +132,7 @@ func newProblem(key string, value any, reason string) Problem {
 }
 
 // intIn reads a whole number from obj[key]. The number must be from lo to hi.
-func intIn(obj map[string]any, key string, lo, hi, def int, problems *[]Problem) int {
+func intIn(obj map[string]any, path, key string, lo, hi, def int, problems *[]Problem) int {
 	v, ok := obj[key]
 	if !ok {
 		return def
@@ -140,7 +140,7 @@ func intIn(obj map[string]any, key string, lo, hi, def int, problems *[]Problem)
 	if f, isNum := v.(float64); isNum && f == math.Trunc(f) && f >= float64(lo) && f <= float64(hi) {
 		return int(f)
 	}
-	*problems = append(*problems, newProblem("flashcards."+key, v, fmt.Sprintf("must be a whole number from %d to %d", lo, hi)))
+	*problems = append(*problems, newProblem(path+"."+key, v, fmt.Sprintf("must be a whole number from %d to %d", lo, hi)))
 	return def
 }
 

@@ -245,8 +245,7 @@ func (a *App) saveFlashcardSetting(key string, value any) error {
 	setFlashcardValue(current, key, value)
 	_, problems := flashcards.ParseSettings(current)
 	for _, p := range problems {
-		// ParseSettings names the whole-number FSRS keys with no "fsrs." part.
-		if p.Key == "flashcards."+key || p.Key == "flashcards."+strings.TrimPrefix(key, "fsrs.") {
+		if p.Key == "flashcards."+key {
 			return errors.New(p.Reason)
 		}
 	}
