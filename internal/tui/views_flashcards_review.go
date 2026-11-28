@@ -283,6 +283,17 @@ func (v *flashcardsReviewView) handleKey(a *App, k vim.Key) bool {
 			return true
 		}
 	}
+	// The command line and the key help work as in the other views.
+	if a.listKeyAllowed(k) {
+		switch {
+		case a.bound(k, "nav.localEx"):
+			a.openLocalEx()
+			return true
+		case k.IsRune('?'):
+			a.openKeyHelp()
+			return true
+		}
+	}
 	return false
 }
 

@@ -226,7 +226,7 @@ func (v *flashcardsView) handleKey(a *App, k vim.Key) bool {
 	if !a.listKeyAllowed(k) {
 		return false
 	}
-	id, pending := a.resolveAction(k, "flashcards.listOpen", "flashcards.listNew", "flashcards.listGroupKey", "flashcards.listFilter", "flashcards.listSort", "flashcards.listEdit", "flashcards.listTrash", "flashcards.listReview")
+	id, pending := a.resolveAction(k, "flashcards.listOpen", "flashcards.listNew", "flashcards.listGroupKey", "flashcards.listFilter", "flashcards.listSort", "flashcards.listEdit", "flashcards.listTrash", "flashcards.listReview", "nav.localEx")
 	if pending {
 		return true
 	}
@@ -253,8 +253,13 @@ func (v *flashcardsView) handleKey(a *App, k vim.Key) bool {
 		v.trash(a)
 	case "flashcards.listReview":
 		v.review(a)
+	case "nav.localEx":
+		a.openLocalEx()
 	default:
-		return false
+		if !k.IsRune('?') {
+			return false
+		}
+		a.openKeyHelp()
 	}
 	return true
 }

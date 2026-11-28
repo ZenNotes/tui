@@ -869,3 +869,75 @@ func TestRemappedFilterKey(t *testing.T) {
 		t.Errorf("f opened %T, want the filter input", a.overlay)
 	}
 }
+
+// lsHasTab tells whether the active pane has a tab with the path.
+func lsHasTab(a *App, path string) bool {
+	for _, p := range rvTabPaths(a) {
+		if p == path {
+			return true
+		}
+	}
+	return false
+}
+
+func TestListColonOpensCommandLineAndBdClosesTab(t *testing.T) {
+	a, _, root := rvApp(t)
+	lsAdd(t, root, "ExListCard", "field: physics")
+	fcReload(t, a)
+	lsOpen(t, a)
+	if !lsHasTab(a, tabFlashcards) {
+		t.Fatalf("the list is not open: %v", rvTabPaths(a))
+	}
+
+	rvPress(t, a, vim.R(':'))
+	if _, ok := a.overlay.(*exPrompt); !ok {
+		t.Fatalf(": in the list opens no command line, overlay is %T", a.overlay)
+	}
+	lsTypeEnter(t, a, "bd")
+	if lsHasTab(a, tabFlashcards) {
+		t.Errorf(":bd does not close the list tab: %v", rvTabPaths(a))
+	}
+}
+
+func TestListQuestionMarkOpensKeyHelp(t *testing.T) {
+	a, _, root := rvApp(t)
+	lsAdd(t, root, "HelpListCard", "field: physics")
+	fcReload(t, a)
+	lsOpen(t, a)
+
+	rvPress(t, a, vim.R('?'))
+	if _, ok := a.overlay.(*keyHelpOverlay); !ok {
+		t.Errorf("? in the list opens no key help, overlay is %T", a.overlay)
+	}
+}
+
+func TestReviewColonOpensCommandLineAndBdClosesTab(t *testing.T) {
+	a, v, root := rvApp(t)
+	rvAddDue(t, v, root, "ExReviewCard", "ex-review-1", "Front ex", "Back ex", rvNow.Add(-time.Hour))
+	fcReload(t, a)
+	rvStart(t, a, "")
+	if !lsHasTab(a, tabFlashcardsReview) {
+		t.Fatalf("the review is not open: %v", rvTabPaths(a))
+	}
+
+	rvPress(t, a, vim.R(':'))
+	if _, ok := a.overlay.(*exPrompt); !ok {
+		t.Fatalf(": in the review opens no command line, overlay is %T", a.overlay)
+	}
+	lsTypeEnter(t, a, "bd")
+	if lsHasTab(a, tabFlashcardsReview) {
+		t.Errorf(":bd does not close the review tab: %v", rvTabPaths(a))
+	}
+}
+
+func TestReviewQuestionMarkOpensKeyHelp(t *testing.T) {
+	a, v, root := rvApp(t)
+	rvAddDue(t, v, root, "HelpReviewCard", "help-review-1", "Front h", "Back h", rvNow.Add(-time.Hour))
+	fcReload(t, a)
+	rvStart(t, a, "")
+
+	rvPress(t, a, vim.R('?'))
+	if _, ok := a.overlay.(*keyHelpOverlay); !ok {
+		t.Errorf("? in the review opens no key help, overlay is %T", a.overlay)
+	}
+}
