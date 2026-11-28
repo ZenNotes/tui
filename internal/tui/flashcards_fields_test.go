@@ -101,7 +101,7 @@ func fldSavedPage(t *testing.T, a *App, root string) []string {
 	return nil
 }
 
-// AC71: the key list shows the keys of the card pages with their counts,
+// The key list shows the keys of the card pages with their counts,
 // the most used first. A note outside flashcards/ does not count.
 func TestFieldsKeyListCounts(t *testing.T) {
 	a, root := popApp(t)
@@ -130,7 +130,7 @@ func TestFieldsKeyListCounts(t *testing.T) {
 	}
 }
 
-// AC72: the keys tags and folder, and inline tags, are not fields.
+// The keys tags and folder, and inline tags, are not fields.
 func TestFieldsLeaveOutTagsAndFolder(t *testing.T) {
 	a, root := popApp(t)
 	fldCardPage(t, root, "p1", "tags: [exam]\nfield: physics\n", "Q #exam\n?\nA\n")
@@ -154,7 +154,7 @@ func TestFieldsLeaveOutTagsAndFolder(t *testing.T) {
 	}
 }
 
-// AC73: typed text filters the keys with the fuzzy match of the other popups.
+// Typed text filters the keys with the fuzzy match of the other popups.
 func TestFieldsFuzzyKeyMatch(t *testing.T) {
 	if search.Fuzzy("lvl", "level") <= 0 || search.Fuzzy("lvl", "field") > 0 || search.Fuzzy("lvl", "topic") > 0 {
 		t.Fatal("the precondition of the test fails: lvl must match only level")
@@ -175,7 +175,7 @@ func TestFieldsFuzzyKeyMatch(t *testing.T) {
 	fldNoRow(t, shown, "topic")
 }
 
-// AC74: the values of a key merge in any case. The first spelling stays.
+// The values of a key merge in any case. The first spelling stays.
 func TestFieldsValueListMergesCase(t *testing.T) {
 	a, root := popApp(t)
 	fldPage(t, root, "a1", "field: thermodynamics\n")
@@ -201,7 +201,7 @@ func TestFieldsValueListMergesCase(t *testing.T) {
 	}
 }
 
-// AC75: a new key and a new value make a chosen field.
+// A new key and a new value make a chosen field.
 func TestAddNewFieldAndValue(t *testing.T) {
 	a, root := popApp(t)
 	fldOpenFields(t, a)
@@ -224,7 +224,7 @@ func TestAddNewFieldAndValue(t *testing.T) {
 	}
 }
 
-// AC76: a key chosen a second time makes a list.
+// A key chosen a second time makes a list.
 func TestSecondValueMakesList(t *testing.T) {
 	a, root := popApp(t)
 	fldOpenFields(t, a)
@@ -236,7 +236,7 @@ func TestSecondValueMakesList(t *testing.T) {
 	}
 }
 
-// AC77: a key that is not valid shows a message and adds nothing.
+// A key that is not valid shows a message and adds nothing.
 func TestInvalidKeyRefused(t *testing.T) {
 	for _, key := range []string{"flashcard-id", "flashcard-x", "flashcard", "my key"} {
 		t.Run(key, func(t *testing.T) {
@@ -259,7 +259,7 @@ func TestInvalidKeyRefused(t *testing.T) {
 	}
 }
 
-// AC162: the keys tags and folder get a short message and add nothing.
+// The keys tags and folder get a short message and add nothing.
 func TestTagsAndFolderKeysRefused(t *testing.T) {
 	for _, key := range []string{"tags", "folder"} {
 		t.Run(key, func(t *testing.T) {
@@ -283,7 +283,7 @@ func TestTagsAndFolderKeysRefused(t *testing.T) {
 	}
 }
 
-// AC78: Backspace on an empty input removes the last chosen field.
+// Backspace on an empty input removes the last chosen field.
 func TestBackspaceRemovesLastField(t *testing.T) {
 	a, root := popApp(t)
 	fldOpenFields(t, a)
@@ -303,7 +303,7 @@ func TestBackspaceRemovesLastField(t *testing.T) {
 	}
 }
 
-// AC79: Shift+Tab on an empty input goes back one step and keeps the
+// Shift+Tab on an empty input goes back one step and keeps the
 // content and the chosen fields.
 func TestShiftTabGoesBack(t *testing.T) {
 	a, root := popApp(t)
@@ -337,7 +337,7 @@ func TestShiftTabGoesBack(t *testing.T) {
 	}
 }
 
-// AC80: "Add another card with the same fields" opens the Content step
+// "Add another card with the same fields" opens the Content step
 // with the same type and the same fields, and with empty text.
 func TestAddAnotherWithSameFields(t *testing.T) {
 	a, root := popApp(t)
@@ -378,7 +378,7 @@ func TestAddAnotherWithSameFields(t *testing.T) {
 	}
 }
 
-// AC157 popup part: 10,000 card pages and one key with 1,000 values. The
+// 10,000 card pages and one key with 1,000 values. The
 // lists render in a bounded height and the filter works.
 func TestFieldsListsStayUsableWithLargeIndex(t *testing.T) {
 	if testing.Short() {

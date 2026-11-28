@@ -28,6 +28,15 @@ func fcWriteFile(t testing.TB, root, rel, text string) {
 	}
 }
 
+// fcFixedClock sets the clock of the review view to the fixed time rvNow.
+// The clock goes back to the real one when the test ends.
+func fcFixedClock(t *testing.T) {
+	t.Helper()
+	old := flashcardsNow
+	flashcardsNow = func() time.Time { return rvNow }
+	t.Cleanup(func() { flashcardsNow = old })
+}
+
 // fcLoadTasks loads the task scan, as the queued command does.
 func fcLoadTasks(t *testing.T, a *App) {
 	t.Helper()
@@ -270,6 +279,7 @@ func TestHelpHasFlashcardsWhenOn(t *testing.T) {
 }
 
 func TestSidebarFlashcardsRowWithDueCount(t *testing.T) {
+	fcFixedClock(t)
 	a, root := fcOnApp(t)
 	if r, _, ok := fcFlashcardsRow(a); !ok || r.count != 0 {
 		t.Fatalf("with no cards: row %+v present %v, want a row with count 0", r, ok)
@@ -280,7 +290,7 @@ func TestSidebarFlashcardsRowWithDueCount(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := flashcards.NewStore(v)
-	past := time.Now().Add(-48 * time.Hour)
+	past := rvNow.Add(-48 * time.Hour)
 	for _, id := range []string{"cardone", "cardtwo", "cardthree", "cardfour"} {
 		page := "---\nflashcard: basic\nflashcard-id: " + id + "\n---\n" + id + "\n\n?\n\nBack\n"
 		fcWriteFile(t, root, "flashcards/"+id+".md", page)
@@ -534,13 +544,14 @@ func TestStateReadHookCountsReadsWhenOn(t *testing.T) {
 // The count is the reviewed cards that are due now. A new card, a card due in
 // the future and a card of a suspended page do not count.
 func TestSidebarDueCountSkipsNewFutureAndSuspended(t *testing.T) {
+	fcFixedClock(t)
 	a, root := fcOnApp(t)
 	v, err := backend.FlashcardVault(a.backend)
 	if err != nil {
 		t.Fatal(err)
 	}
 	store := flashcards.NewStore(v)
-	now := time.Now()
+	now := rvNow
 	reviewed := func(due time.Time) map[string]flashcards.CardRecord {
 		return map[string]flashcards.CardRecord{"front": {State: flashcards.CardState{Phase: flashcards.PhaseReview, Due: due, LastReview: now.Add(-72 * time.Hour), Reps: 2, Stability: 3, Difficulty: 5, ScheduledDays: 1}}}
 	}

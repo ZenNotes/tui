@@ -10,7 +10,7 @@ import (
 	"github.com/ZenNotes/tui/internal/vault"
 )
 
-// These benchmarks measure NFR-002 and NFR-003. They are not acceptance
+// These benchmarks measure the speed of the scan and the grade. They are not pass-or-fail
 // gates. A normal "go test" does not run them. They run only with -bench.
 // Each benchmark builds its fixture in a temporary folder before the timer
 // starts, and it uses a fixed clock.
@@ -61,7 +61,7 @@ func benchVault(b *testing.B, n int, withState bool) *vault.Vault {
 }
 
 // BenchmarkScan2000PagesAnd2000StateFiles measures one scan of 2,000 card
-// pages and 2,000 state files (NFR-002, 500 ms at p95).
+// pages and 2,000 state files (500 ms at p95).
 func BenchmarkScan2000PagesAnd2000StateFiles(b *testing.B) {
 	v := benchVault(b, 2000, true)
 	set := DefaultSettings()
@@ -79,7 +79,7 @@ func BenchmarkScan2000PagesAnd2000StateFiles(b *testing.B) {
 }
 
 // BenchmarkGradeToNextCard measures one grade and the show of the next card
-// (NFR-003, package part, 100 ms at p95). The queue has 2,000 new cards. When
+// (100 ms at p95). The queue has 2,000 new cards. When
 // the session has no card left, the benchmark starts a new session with the
 // timer stopped.
 func BenchmarkGradeToNextCard(b *testing.B) {

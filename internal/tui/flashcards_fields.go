@@ -3,7 +3,6 @@ package tui
 import (
 	"fmt"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/charmbracelet/lipgloss"
@@ -51,7 +50,7 @@ func (s *fieldsState) load(a *App) {
 		return
 	}
 	set, _ := flashcards.ParseSettings(a.idx.settings.Raw)
-	deck, err := flashcards.Scan(v, set, time.Now())
+	deck, err := flashcards.Scan(v, set, flashcardsNow())
 	if err != nil {
 		return
 	}

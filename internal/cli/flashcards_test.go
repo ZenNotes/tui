@@ -16,6 +16,9 @@ import (
 	"github.com/ZenNotes/tui/internal/vault"
 )
 
+// fcNow is the fixed clock of the flashcard commands in these tests.
+var fcNow = time.Date(2026, time.March, 10, 12, 0, 0, 0, time.UTC)
+
 // Vault settings used by these tests. The feature object is the only
 // difference between them.
 const (
@@ -60,6 +63,9 @@ func fcSnapshot(t *testing.T, root string) map[string]string {
 
 func fcRun(t *testing.T, args ...string) (int, string) {
 	t.Helper()
+	old := flashcardsNow
+	flashcardsNow = func() time.Time { return fcNow }
+	t.Cleanup(func() { flashcardsNow = old })
 	code := 0
 	out := captureOutput(t, func() { code = Main(args) })
 	return code, out
@@ -100,7 +106,7 @@ func toJSON(t *testing.T, v any) string {
 	return string(raw)
 }
 
-// AC18: without --adopt, enable refuses a folder with plain notes.
+// Without --adopt, enable refuses a folder with plain notes.
 func TestFlashcardEnableNeedsAdopt(t *testing.T) {
 	root := fcVault(t, fcSettingsNone)
 	fcPlainNotes(t, root)
@@ -117,7 +123,7 @@ func TestFlashcardEnableNeedsAdopt(t *testing.T) {
 	}
 }
 
-// AC19: with --adopt, enable turns the feature on and keeps the notes.
+// With --adopt, enable turns the feature on and keeps the notes.
 func TestFlashcardEnableAdopt(t *testing.T) {
 	root := fcVault(t, fcSettingsNone)
 	fcPlainNotes(t, root)
@@ -145,7 +151,7 @@ func TestFlashcardEnableAdopt(t *testing.T) {
 	}
 }
 
-// AC20: enable --json names the card folder and turns the feature on.
+// Enable --json names the card folder and turns the feature on.
 func TestFlashcardEnableJSON(t *testing.T) {
 	root := fcVault(t, fcSettingsOff)
 	code, out := fcRun(t, "flashcard", "enable", "--json", "--vault", root)
@@ -173,7 +179,7 @@ func TestFlashcardEnableJSON(t *testing.T) {
 	}
 }
 
-// AC21 (CLI part): disable turns the feature off, deletes nothing and says
+// Disable turns the feature off, deletes nothing and says
 // that the cards stay.
 func TestFlashcardDisable(t *testing.T) {
 	root := fcVault(t, fcSettingsOn)
@@ -193,7 +199,7 @@ func TestFlashcardDisable(t *testing.T) {
 	}
 }
 
-// AC24 (CLI part): each flashcard command refuses a server vault.
+// Each flashcard command refuses a server vault.
 func TestFlashcardCommandsRefuseServerVault(t *testing.T) {
 	isolatedCLI(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -222,7 +228,7 @@ func TestFlashcardCommandsRefuseServerVault(t *testing.T) {
 	}
 }
 
-// AC26: list and new need the feature on. They exit non-zero and write no file.
+// List and new need the feature on. They exit non-zero and write no file.
 func TestFlashcardListAndNewNeedFeatureOn(t *testing.T) {
 	for name, settings := range map[string]string{"no object": fcSettingsNone, "off": fcSettingsOff} {
 		t.Run(name, func(t *testing.T) {
@@ -257,7 +263,7 @@ func fcDueCard(t *testing.T, root, name, id, fieldValue string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	due := time.Now().Add(-48 * time.Hour)
+	due := fcNow.Add(-48 * time.Hour)
 	err = flashcards.NewStore(v).Save(flashcards.PageState{
 		ID: id, Path: name + ".md",
 		Cards: map[string]flashcards.CardRecord{"front": {State: flashcards.CardState{
@@ -270,7 +276,7 @@ func fcDueCard(t *testing.T, root, name, id, fieldValue string) {
 	}
 }
 
-// AC148: list --due --filter --json gives only the due cards that match, and
+// List --due --filter --json gives only the due cards that match, and
 // it changes no file.
 func TestFlashcardListDueFilterJSON(t *testing.T) {
 	root := fcVault(t, fcSettingsOn)
@@ -307,7 +313,7 @@ func TestFlashcardListDueFilterJSON(t *testing.T) {
 	}
 }
 
-// AC149: new --json gives the new path, and the page has the type and the field.
+// New --json gives the new path, and the page has the type and the field.
 func TestFlashcardNewBasicJSON(t *testing.T) {
 	root := fcVault(t, fcSettingsOn)
 	code, out := fcRun(t, "flashcard", "new", "--type", "basic", "--front", "F", "--back", "B",
@@ -333,7 +339,7 @@ func TestFlashcardNewBasicJSON(t *testing.T) {
 	}
 }
 
-// AC150: a basic card with no back is refused.
+// A basic card with no back is refused.
 func TestFlashcardNewEmptyBack(t *testing.T) {
 	root := fcVault(t, fcSettingsOn)
 	before := fcSnapshot(t, root)
@@ -349,7 +355,7 @@ func TestFlashcardNewEmptyBack(t *testing.T) {
 	}
 }
 
-// AC151: an unknown type and a field with no "=" are refused, with a reason.
+// An unknown type and a field with no "=" are refused, with a reason.
 func TestFlashcardNewBadTypeOrField(t *testing.T) {
 	for name, extra := range map[string][]string{
 		"unknown type":    {"--type", "quiz", "--front", "F", "--back", "B"},
@@ -377,7 +383,7 @@ func TestFlashcardNewBadTypeOrField(t *testing.T) {
 	}
 }
 
-// AC152: --back - reads the back from stdin.
+// --back - reads the back from stdin.
 func TestFlashcardNewBackFromStdin(t *testing.T) {
 	root := fcVault(t, fcSettingsOn)
 	r, w, err := os.Pipe()
@@ -416,7 +422,7 @@ func helpOutput(t *testing.T, args ...string) string {
 	return out
 }
 
-// AC5 (CLI part): with the feature off, with no object, with no vault and
+// With the feature off, with no object, with no vault and
 // with a server vault, the help is the help of the current release.
 func TestHelpWithFeatureOffIsUnchanged(t *testing.T) {
 	root := fcVault(t, fcSettingsNone)
@@ -465,7 +471,7 @@ func TestTypoHintNamesFlashcardOnlyWhenOn(t *testing.T) {
 	}
 }
 
-// AC156 (CLI part): with the feature on in a local vault, the help has a
+// With the feature on in a local vault, the help has a
 // flashcards section with the four commands.
 func TestHelpWithFeatureOnHasFlashcards(t *testing.T) {
 	root := fcVault(t, fcSettingsOn)

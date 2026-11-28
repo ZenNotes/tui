@@ -101,12 +101,16 @@ type flashcardRow struct {
 	Due       *time.Time          `json:"due"`
 }
 
+// flashcardsNow is the clock of the flashcard commands. Tests set it to a
+// fixed time.
+var flashcardsNow = time.Now
+
 func cmdFlashcardList(_ context.Context, b backend.Backend, args Args) error {
 	v, settings, err := flashcardsOnVault(b)
 	if err != nil {
 		return err
 	}
-	now := time.Now()
+	now := flashcardsNow()
 	deck, err := flashcards.Scan(v, settings, now)
 	if err != nil {
 		return err

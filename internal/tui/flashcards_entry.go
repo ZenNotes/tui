@@ -35,7 +35,7 @@ func (idx *index) scanFlashcards(b backend.Backend) {
 		return
 	}
 	s, _ := flashcards.ParseSettings(idx.settings.Raw)
-	now := time.Now()
+	now := flashcardsNow()
 	deck, err := flashcards.Scan(v, s, now)
 	if err != nil {
 		return

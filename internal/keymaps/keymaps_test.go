@@ -47,7 +47,7 @@ func entryByID(id string) (Entry, bool) {
 	return Entry{}, false
 }
 
-// AC128, AC129, AC158, AC159, AC160, AC130, AC131, AC132, AC133 (key part).
+// The default flashcards keys.
 func TestFlashcardKeysDefaults(t *testing.T) {
 	r := NewResolver(nil)
 	for _, want := range flashcardDefaults {
@@ -68,7 +68,7 @@ func TestFlashcardKeysDefaults(t *testing.T) {
 	}
 }
 
-// AC134: a remap of the grade Good to j and of the list filter to f.
+// A remap of the grade Good to j and of the list filter to f.
 func TestFlashcardKeysRemap(t *testing.T) {
 	r := NewResolver(map[string]string{
 		"flashcards.reviewGood": "j",
@@ -96,7 +96,7 @@ func TestFlashcardKeysRemap(t *testing.T) {
 	}
 }
 
-// AC161: a remap of the list review action to v.
+// A remap of the list review action to v.
 func TestFlashcardKeysRemapListReview(t *testing.T) {
 	r := NewResolver(map[string]string{"flashcards.listReview": "v"})
 	if got := r.Binding("flashcards.listReview"); got != "v" {
@@ -134,7 +134,7 @@ func TestFlashcardKeysUnbind(t *testing.T) {
 	}
 }
 
-// AC179: the key g g stays nav.jumpTop. No flashcards default starts with g.
+// The key g g stays nav.jumpTop. No flashcards default starts with g.
 func TestFlashcardKeysLeaveGForJumpTop(t *testing.T) {
 	r := NewResolver(nil)
 	if got := r.Binding("nav.jumpTop"); got != "g g" {
@@ -150,7 +150,7 @@ func TestFlashcardKeysLeaveGForJumpTop(t *testing.T) {
 	}
 }
 
-// AC180 (key part): the review show-back key and the leader key are both
+// The review show-back key and the leader key are both
 // Space. The review view reads its key before the leader.
 func TestFlashcardKeysShowBackAndLeaderBothSpace(t *testing.T) {
 	r := NewResolver(nil)
@@ -162,9 +162,9 @@ func TestFlashcardKeysShowBackAndLeaderBothSpace(t *testing.T) {
 	}
 }
 
-// The plan names these collisions with other groups. Each one acts in
+// These key collisions with other groups are known. Each one acts in
 // another view, and the flashcards views do not resolve the other id.
-var plannedCollisions = map[string][]string{
+var knownCollisions = map[string][]string{
 	"flashcards.reviewShowBack": {"vim.leaderPrefix"},
 	"flashcards.listFilter":     {"nav.filter"},
 	"flashcards.listNew":        {"nav.newQuickNote"},
@@ -181,7 +181,7 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-func TestFlashcardKeysHaveNoUnplannedCollision(t *testing.T) {
+func TestFlashcardKeysHaveNoUnknownCollision(t *testing.T) {
 	r := NewResolver(nil)
 	// Inside one scope, no two actions share a first key.
 	seen := map[string]string{}
@@ -197,7 +197,7 @@ func TestFlashcardKeysHaveNoUnplannedCollision(t *testing.T) {
 		}
 		seen[k] = want.id
 	}
-	// Against the other catalog entries, only the planned collisions exist.
+	// Against the other catalog entries, only the known collisions exist.
 	for _, want := range flashcardDefaults {
 		for _, e := range Catalog {
 			if e.Group == "flashcards" {
@@ -211,8 +211,8 @@ func TestFlashcardKeysHaveNoUnplannedCollision(t *testing.T) {
 			if firstKey(e.DefaultBinding) != want.key {
 				continue
 			}
-			if !contains(plannedCollisions[want.id], e.ID) {
-				t.Errorf("%s (key %q) collides with %s (key %q), and the plan does not list this collision",
+			if !contains(knownCollisions[want.id], e.ID) {
+				t.Errorf("%s (key %q) collides with %s (key %q), and this collision is not known",
 					want.id, want.key, e.ID, e.DefaultBinding)
 			}
 		}

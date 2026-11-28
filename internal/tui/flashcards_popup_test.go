@@ -233,7 +233,7 @@ func popSaved(t *testing.T, a *App) {
 	}
 }
 
-// AC52: the ex command opens the popup, with the three steps in its title.
+// The ex command opens the popup, with the three steps in its title.
 func TestPopupOpensWithSteps(t *testing.T) {
 	open := map[string]func(t *testing.T, a *App){
 		":flashcard new": func(t *testing.T, a *App) { popOpen(t, a) },
@@ -273,7 +273,7 @@ func TestPopupOpensWithSteps(t *testing.T) {
 	}
 }
 
-// AC53: the type list holds three types, and the last saved type is first.
+// The type list holds three types, and the last saved type is first.
 func TestTypeListPutsLastTypeFirst(t *testing.T) {
 	a, _ := popApp(t)
 	popOpen(t, a)
@@ -305,7 +305,7 @@ func TestTypeListPutsLastTypeFirst(t *testing.T) {
 	}
 }
 
-// AC54: Enter in the Front input moves the focus to the Back input.
+// Enter in the Front input moves the focus to the Back input.
 func TestEnterInFrontGoesToBack(t *testing.T) {
 	a, root := popApp(t)
 	popOpen(t, a)
@@ -325,7 +325,7 @@ func TestEnterInFrontGoesToBack(t *testing.T) {
 	}
 }
 
-// AC55: Enter in the Back input makes a new line, and the input takes Vim keys.
+// Enter in the Back input makes a new line, and the input takes Vim keys.
 func TestEnterInBackAddsLine(t *testing.T) {
 	a, root := popApp(t)
 	a.prefs.VimMode = true
@@ -354,7 +354,7 @@ func TestEnterInBackAddsLine(t *testing.T) {
 	}
 }
 
-// AC56: Tab in the Back input and in the cloze Text input goes to Fields.
+// Tab in the Back input and in the cloze Text input goes to Fields.
 func TestTabInBackGoesToFields(t *testing.T) {
 	t.Run("basic", func(t *testing.T) {
 		a, root := popApp(t)
@@ -385,7 +385,7 @@ func TestTabInBackGoesToFields(t *testing.T) {
 	})
 }
 
-// AC57: "Make cloze" wraps the visual selection in the next free cloze mark.
+// "Make cloze" wraps the visual selection in the next free cloze mark.
 func TestMakeClozeOnSelection(t *testing.T) {
 	a, root := popApp(t)
 	a.prefs.VimMode = true
@@ -403,7 +403,7 @@ func TestMakeClozeOnSelection(t *testing.T) {
 	}
 }
 
-// AC58: Ctrl+S writes the page with the frontmatter and the three body lines.
+// Ctrl+S writes the page with the frontmatter and the three body lines.
 func TestCtrlSWritesBasicPage(t *testing.T) {
 	a, root := popApp(t)
 	popOpen(t, a)
@@ -420,7 +420,7 @@ func TestCtrlSWritesBasicPage(t *testing.T) {
 	}
 }
 
-// AC58, with the field of the example. The Fields step is complete only
+// A basic page with the field of the example. The Fields step is complete only
 // after the step that builds it.
 func TestCtrlSWritesBasicPageWithField(t *testing.T) {
 	a, root := popApp(t)
@@ -437,7 +437,7 @@ func TestCtrlSWritesBasicPageWithField(t *testing.T) {
 	}
 }
 
-// AC59: Ctrl+S saves from the Type, Content and Fields steps.
+// Ctrl+S saves from the Type, Content and Fields steps.
 func TestCtrlSSavesFromEachStep(t *testing.T) {
 	steps := map[string]func(t *testing.T, a *App){
 		"Content": func(t *testing.T, a *App) {},
@@ -470,7 +470,7 @@ func TestCtrlSSavesFromEachStep(t *testing.T) {
 	}
 }
 
-// AC60: Ctrl+E saves, closes the popup and opens the page in the full editor.
+// Ctrl+E saves, closes the popup and opens the page in the full editor.
 func TestCtrlEOpensFullEditor(t *testing.T) {
 	a, root := popApp(t)
 	popOpen(t, a)
@@ -494,7 +494,7 @@ func TestCtrlEOpensFullEditor(t *testing.T) {
 	}
 }
 
-// AC61 through the popup: the fields keep the chosen order, and the values
+// In the popup, the fields keep the chosen order, and the values
 // use the YAMLValue quoting. The page has no flashcard-id.
 func TestPopupFieldOrderOnSave(t *testing.T) {
 	a, root := popApp(t)
@@ -515,7 +515,7 @@ func TestPopupFieldOrderOnSave(t *testing.T) {
 	}
 }
 
-// AC62, AC63 and AC64: the file name comes from the front or the cloze text.
+// The file name comes from the front or the cloze text.
 func TestPopupFileNames(t *testing.T) {
 	t.Run("long front and bad characters", func(t *testing.T) {
 		a, root := popApp(t)
@@ -597,7 +597,7 @@ func TestPopupFileNames(t *testing.T) {
 	})
 }
 
-// AC65: an empty back gives the message, goes to the Back input and writes nothing.
+// An empty back gives the message, goes to the Back input and writes nothing.
 func TestEmptyBackGoesToBack(t *testing.T) {
 	a, root := popApp(t)
 	popOpen(t, a)
@@ -622,7 +622,7 @@ func TestEmptyBackGoesToBack(t *testing.T) {
 	}
 }
 
-// AC66: an empty front, or a cloze text with no cloze, goes to that step.
+// An empty front, or a cloze text with no cloze, goes to that step.
 func TestEmptyFrontOrNoClozeGoesToStep(t *testing.T) {
 	t.Run("empty front", func(t *testing.T) {
 		a, root := popApp(t)
@@ -669,7 +669,7 @@ func TestEmptyFrontOrNoClozeGoesToStep(t *testing.T) {
 	})
 }
 
-// AC67: a failed write keeps the popup and the content, and shows the error.
+// A failed write keeps the popup and the content, and shows the error.
 func TestWriteErrorKeepsPopup(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("the root user can write in a read-only folder")
@@ -709,7 +709,7 @@ func TestWriteErrorKeepsPopup(t *testing.T) {
 	}
 }
 
-// AC68: Esc with typed content asks, and "no" keeps the content.
+// Esc with typed content asks, and "no" keeps the content.
 func TestEscAsksToDiscard(t *testing.T) {
 	a, root := popApp(t)
 	popOpen(t, a)
@@ -755,7 +755,7 @@ func TestEscAsksToDiscard(t *testing.T) {
 	}
 }
 
-// AC69: a second Ctrl+S while the write runs writes no second page.
+// A second Ctrl+S while the write runs writes no second page.
 func TestSecondCtrlSDuringWriteIsIgnored(t *testing.T) {
 	a, root := popApp(t)
 	popOpen(t, a)
@@ -770,7 +770,7 @@ func TestSecondCtrlSDuringWriteIsIgnored(t *testing.T) {
 	}
 }
 
-// AC70: the popup saves a card page when the state folder is read-only.
+// The popup saves a card page when the state folder is read-only.
 func TestPopupSavesWithReadOnlyStateFolder(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("the root user can write in a read-only folder")
@@ -801,7 +801,7 @@ func TestPopupSavesWithReadOnlyStateFolder(t *testing.T) {
 	}
 }
 
-// AC81: Esc on the "Card saved" line closes the popup and writes no other file.
+// Esc on the "Card saved" line closes the popup and writes no other file.
 func TestEscAfterSavedClosesPopup(t *testing.T) {
 	a, root := popApp(t)
 	popOpen(t, a)

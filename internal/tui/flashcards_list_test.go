@@ -23,7 +23,7 @@ import (
 // helpers of the review tests (rvApp, rvPress, rvScreen) and the fixed clock
 // of those tests.
 //
-// Assumptions about the list, taken from the plan:
+// Assumptions about the list, for these tests:
 //   - The rows are the groups, then "Not a card", then "Problems".
 //   - Groups sort by name, and "No field" is last.
 //   - A group starts with its cards hidden.
@@ -230,7 +230,7 @@ func TestSavedFlashcardsTabRestoresWhenOn(t *testing.T) {
 	}
 }
 
-// AC16 list part: the list shows "Not a card" with the count 3.
+// The list shows "Not a card" with the count 3.
 func TestListShowsNotACardCount(t *testing.T) {
 	a, root := newFeatureTestApp(t)
 	a.prefs.VimMode = true
@@ -274,7 +274,7 @@ func TestListShowsNotACardCount(t *testing.T) {
 	}
 }
 
-// AC17: "Move to inbox" on a note under "Not a card", in both layouts.
+// "Move to inbox" on a note under "Not a card", in both layouts.
 func TestMoveToInboxFromNotACard(t *testing.T) {
 	run := func(t *testing.T, inboxLayout bool) {
 		a, _, root := rvApp(t)
@@ -325,7 +325,7 @@ func TestMoveToInboxFromNotACard(t *testing.T) {
 	t.Run("inbox layout", func(t *testing.T) { run(t, true) })
 }
 
-// AC31: edit a card page from the list and save.
+// Edit a card page from the list and save.
 func TestEditCardPageSavesInCardFolder(t *testing.T) {
 	a, _, root := rvApp(t)
 	lsAdd(t, root, "EditableCard", "field: physics")
@@ -357,7 +357,7 @@ func TestEditCardPageSavesInCardFolder(t *testing.T) {
 	}
 }
 
-// AC32: rename from the list keeps the due points.
+// Rename from the list keeps the due points.
 func TestRenameFromListKeepsDuePoints(t *testing.T) {
 	a, v, root := rvApp(t)
 	due := rvNow.Add(-time.Hour)
@@ -407,7 +407,7 @@ func TestRenameFromListKeepsDuePoints(t *testing.T) {
 	}
 }
 
-// AC33: trash from the list keeps the state file.
+// Trash from the list keeps the state file.
 func TestTrashFromListKeepsState(t *testing.T) {
 	a, v, root := rvApp(t)
 	lsAddDue(t, v, root, "TrashedCard", "fc-trash00001", "field: physics", rvNow.Add(-time.Hour))
@@ -437,7 +437,7 @@ func TestTrashFromListKeepsState(t *testing.T) {
 	}
 }
 
-// AC82: a new card from a selected group has the field of the group.
+// A new card from a selected group has the field of the group.
 func TestNewCardFromGroupHasField(t *testing.T) {
 	a, _, root := rvApp(t)
 	a.prefs.AutoPairs = false
@@ -464,7 +464,7 @@ func TestNewCardFromGroupHasField(t *testing.T) {
 	}
 }
 
-// AC83: a new card from an active filter has the fields of the filter.
+// A new card from an active filter has the fields of the filter.
 func TestNewCardFromFilterHasFields(t *testing.T) {
 	a, _, root := rvApp(t)
 	a.prefs.AutoPairs = false
@@ -495,9 +495,9 @@ func TestNewCardFromFilterHasFields(t *testing.T) {
 	}
 }
 
-// AC84 to AC88: groups and counts, and the group key.
+// Groups and counts, and the group key.
 func TestListGroupsAndCounts(t *testing.T) {
-	t.Run("AC84 two groups with counts", func(t *testing.T) {
+	t.Run("two groups with counts", func(t *testing.T) {
 		a, v, root := rvApp(t)
 		lsAdd(t, root, "ThermoNew", "field: thermodynamics")
 		lsAddDue(t, v, root, "ThermoDue", "fc-grpdue0001", "field: thermodynamics", rvNow.Add(-time.Hour))
@@ -513,7 +513,7 @@ func TestListGroupsAndCounts(t *testing.T) {
 			t.Errorf("biology counts (new, due, total) = %v, want [1 0 1]", got)
 		}
 	})
-	t.Run("AC85 no field group", func(t *testing.T) {
+	t.Run("no field group", func(t *testing.T) {
 		a, _, root := rvApp(t)
 		lsAdd(t, root, "NoKeyCard", "")
 		lsAdd(t, root, "EmptyKeyCard", "field:")
@@ -526,7 +526,7 @@ func TestListGroupsAndCounts(t *testing.T) {
 			t.Errorf("No field total = %d, want 2", got[2])
 		}
 	})
-	t.Run("AC86 list value in each group", func(t *testing.T) {
+	t.Run("list value in each group", func(t *testing.T) {
 		a, _, root := rvApp(t)
 		lsAdd(t, root, "TwoFieldCard", "field: [physics, chemistry]")
 		lsAdd(t, root, "OnlyPhysicsCard", "field: physics")
@@ -541,7 +541,7 @@ func TestListGroupsAndCounts(t *testing.T) {
 			t.Errorf("chemistry total = %d, want 1", got[2])
 		}
 	})
-	t.Run("AC87 folder key", func(t *testing.T) {
+	t.Run("folder key", func(t *testing.T) {
 		a, _, root := rvApp(t)
 		lsAddIn(t, root, "physics", "FolderPhysicsCard", "")
 		lsAddIn(t, root, "biology", "FolderBiologyCard", "")
@@ -558,7 +558,7 @@ func TestListGroupsAndCounts(t *testing.T) {
 			}
 		}
 	})
-	t.Run("AC88 other key", func(t *testing.T) {
+	t.Run("other key", func(t *testing.T) {
 		a, _, root := rvApp(t)
 		lsAdd(t, root, "ExamCard", "level: exam")
 		lsAdd(t, root, "BasicsCard", "level: basics")
@@ -577,7 +577,7 @@ func TestListGroupsAndCounts(t *testing.T) {
 	})
 }
 
-// AC89: the group key stays after a restart.
+// The group key stays after a restart.
 func TestGroupKeyPersists(t *testing.T) {
 	a, _, root := rvApp(t)
 	lsAdd(t, root, "ExamCardP", "level: exam")
@@ -606,7 +606,7 @@ func TestGroupKeyPersists(t *testing.T) {
 	}
 }
 
-// AC90: the filter terms.
+// The filter terms.
 func TestListFilter(t *testing.T) {
 	a, _, root := rvApp(t)
 	lsAdd(t, root, "ThermoPlain", "field: thermodynamics")
@@ -630,7 +630,7 @@ func TestListFilter(t *testing.T) {
 	}
 }
 
-// AC128: the default keys of the list.
+// The default keys of the list.
 func TestListDefaultKeys(t *testing.T) {
 	setup := func(t *testing.T) (*App, string) {
 		a, _, root := rvApp(t)
@@ -690,7 +690,7 @@ func TestListDefaultKeys(t *testing.T) {
 	})
 }
 
-// AC128: c chooses the group key, and the choice lists the keys of the cards.
+// C chooses the group key, and the choice lists the keys of the cards.
 func TestFlashcardsListCChoosesGroupKey(t *testing.T) {
 	a, _, root := rvApp(t)
 	lsAdd(t, root, "ChoiceCard", "field: physics\nlevel: exam")
@@ -720,7 +720,7 @@ func TestFlashcardsListCChoosesGroupKey(t *testing.T) {
 	}
 }
 
-// AC179: g g goes to the first row, and the group key choice does not open.
+// G g goes to the first row, and the group key choice does not open.
 func TestFlashcardsListGGJumpsToFirstRow(t *testing.T) {
 	a, _, root := rvApp(t)
 	lsAdd(t, root, "AlphaCardG", "field: alpha")
@@ -742,7 +742,7 @@ func TestFlashcardsListGGJumpsToFirstRow(t *testing.T) {
 	}
 }
 
-// AC129: Enter shows the cards of a group, and a second Enter hides them.
+// Enter shows the cards of a group, and a second Enter hides them.
 func TestEnterTogglesGroup(t *testing.T) {
 	a, _, root := rvApp(t)
 	lsAdd(t, root, "ToggleCardOne", "field: physics")
@@ -762,7 +762,7 @@ func TestEnterTogglesGroup(t *testing.T) {
 	}
 }
 
-// AC158: Enter on a card opens the card page.
+// Enter on a card opens the card page.
 func TestEnterOpensCard(t *testing.T) {
 	a, _, root := rvApp(t)
 	lsAdd(t, root, "OpenableCard", "field: physics")
@@ -778,7 +778,7 @@ func TestEnterOpensCard(t *testing.T) {
 	}
 }
 
-// AC159: r reviews the selected group.
+// R reviews the selected group.
 func TestRReviewsGroup(t *testing.T) {
 	a, _, root := rvApp(t)
 	lsAdd(t, root, "ThermoRevOne", "field: thermodynamics")
@@ -805,7 +805,7 @@ func TestRReviewsGroup(t *testing.T) {
 	}
 }
 
-// AC160: r reviews the filtered cards when a filter is active.
+// R reviews the filtered cards when a filter is active.
 func TestRReviewsFilter(t *testing.T) {
 	a, _, root := rvApp(t)
 	lsAdd(t, root, "BioFilterRev", "field: biology")
@@ -829,7 +829,7 @@ func TestRReviewsFilter(t *testing.T) {
 	}
 }
 
-// AC161: the list review action maps to v.
+// The list review action maps to v.
 func TestRemappedReviewKey(t *testing.T) {
 	a, _, root := rvApp(t)
 	a.keymap = keymaps.NewResolver(map[string]string{"flashcards.listReview": "v"})
@@ -851,7 +851,7 @@ func TestRemappedReviewKey(t *testing.T) {
 	}
 }
 
-// AC134 list part: the list filter maps to f, and the old key stops.
+// The list filter maps to f, and the old key stops.
 func TestRemappedFilterKey(t *testing.T) {
 	a, _, root := rvApp(t)
 	a.keymap = keymaps.NewResolver(map[string]string{"flashcards.listFilter": "f"})

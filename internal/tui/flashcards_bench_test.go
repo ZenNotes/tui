@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// These benchmarks measure NFR-012. They are not acceptance gates. A normal
+// These benchmarks measure the speed of the popup. They are not pass-or-fail gates. A normal
 // "go test" does not run them. They run only with -bench. Each benchmark
 // builds its fixture in a temporary folder before the timer starts. The
 // fixture is 2,000 card pages with three frontmatter keys.
@@ -30,8 +30,8 @@ func benchFieldsApp(b *testing.B) *App {
 }
 
 // BenchmarkFieldsStepList measures the build and the draw of the key list in
-// the Fields step (NFR-012, 30 ms at p95). The index load at the open of the
-// popup is one scan, and NFR-002 measures it.
+// the Fields step (30 ms at p95). The index load at the open of the
+// popup is one scan, and the scan benchmark measures it.
 func BenchmarkFieldsStepList(b *testing.B) {
 	a := benchFieldsApp(b)
 	p, ok := a.overlay.(*flashcardPopup)
@@ -50,7 +50,7 @@ func BenchmarkFieldsStepList(b *testing.B) {
 }
 
 // BenchmarkPopupCtrlS measures Ctrl+S in the popup: the key, the write of the
-// card page, and the result that returns to the app (NFR-012, 50 ms at p95).
+// card page, and the result that returns to the app (50 ms at p95).
 // Each run uses a new popup, which is made while the timer is stopped.
 func BenchmarkPopupCtrlS(b *testing.B) {
 	a, root := popApp(b)

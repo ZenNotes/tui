@@ -169,7 +169,7 @@ func fcEx(a *App, name, args string) {
 	_, _ = a.runEx(nil, vim.ExCommand{Name: name, Args: args})
 }
 
-// AC3: with no feature object, Settings shows one new row and no other change.
+// With no feature object, Settings shows one new row and no other change.
 func TestSettingsShowsOneFlashcardRowWhenOff(t *testing.T) {
 	a, _ := newFeatureTestApp(t)
 	v := fcSettings(t, a)
@@ -202,7 +202,7 @@ func TestSettingsShowsOneFlashcardRowWhenOff(t *testing.T) {
 	}
 }
 
-// AC6 (Settings part): the switch row turns the feature on.
+// The switch row turns the feature on.
 func TestSettingsSwitchTurnsOnFlashcards(t *testing.T) {
 	a, root := newFeatureTestApp(t)
 	v := fcSettings(t, a)
@@ -222,7 +222,7 @@ func TestSettingsSwitchTurnsOnFlashcards(t *testing.T) {
 	}
 }
 
-// AC7: :flashcards enable turns the feature on.
+// :flashcards enable turns the feature on.
 func TestExEnableTurnsOnFlashcards(t *testing.T) {
 	a, root := newFeatureTestApp(t)
 	fcEx(a, "flashcards", "enable")
@@ -237,7 +237,7 @@ func TestExEnableTurnsOnFlashcards(t *testing.T) {
 	}
 }
 
-// AC13 (TUI part): a folder error shows and keeps the object.
+// A folder error shows and keeps the object.
 func TestEnableErrorShowsAndKeepsObject(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("the root user can write in a read-only folder")
@@ -263,7 +263,7 @@ func TestEnableErrorShowsAndKeepsObject(t *testing.T) {
 	}
 }
 
-// AC14: plain notes in the folder give a count and a confirmation first.
+// Plain notes in the folder give a count and a confirmation first.
 func TestEnableAsksWithPlainNoteCount(t *testing.T) {
 	a, root := newFeatureTestApp(t)
 	notes := fcPlainNotes(t, root)
@@ -297,7 +297,7 @@ func TestEnableAsksWithPlainNoteCount(t *testing.T) {
 	}
 }
 
-// AC15: cancel keeps vault.json and the notes tree.
+// Cancel keeps vault.json and the notes tree.
 func TestEnableCancelKeepsVault(t *testing.T) {
 	a, root := newFeatureTestApp(t)
 	fcPlainNotes(t, root)
@@ -323,7 +323,7 @@ func TestEnableCancelKeepsVault(t *testing.T) {
 	}
 }
 
-// AC16 (Settings part): confirm turns the feature on, keeps the bytes and
+// Confirm turns the feature on, keeps the bytes and
 // takes the notes out of the notes tree.
 func TestEnableConfirmAdoptsNotes(t *testing.T) {
 	a, root := newFeatureTestApp(t)
@@ -353,7 +353,7 @@ func TestEnableConfirmAdoptsNotes(t *testing.T) {
 	}
 }
 
-// AC21 (TUI part): turn off in Settings and with :flashcards disable.
+// Turn off in Settings and with :flashcards disable.
 func TestDisableFromSettingsAndEx(t *testing.T) {
 	for _, via := range []string{"settings", "ex"} {
 		t.Run(via, func(t *testing.T) {
@@ -399,7 +399,7 @@ func TestDisableFromSettingsAndEx(t *testing.T) {
 	}
 }
 
-// AC24 (TUI part): a server vault gives the server message and no file write.
+// A server vault gives the server message and no file write.
 func TestFlashcardActionsOnServerVault(t *testing.T) {
 	a, root := fcServerApp(t)
 	v := fcSettings(t, a)
@@ -433,7 +433,7 @@ func TestFlashcardActionsOnServerVault(t *testing.T) {
 	check(":flashcard new")
 }
 
-// AC25: with the feature off, the commands show the off message and open nothing.
+// With the feature off, the commands show the off message and open nothing.
 func TestFlashcardCommandsWhenOff(t *testing.T) {
 	cases := map[string]string{
 		"no object":     "",
@@ -479,7 +479,7 @@ func TestFlashcardCommandsWhenOff(t *testing.T) {
 const fcOnJSON = `{"flashcards": {"enabled": true, "groupBy": "deck", "newPerDay": 12, "reviewsPerDay": 150, "dayStartHour": 5,
  "fsrs": {"desiredRetention": 0.85, "maximumIntervalDays": 1000, "learningSteps": ["2m"], "relearningSteps": ["5m"]}}}`
 
-// AC108: Settings refuses a value out of range and keeps the earlier value.
+// Settings refuses a value out of range and keeps the earlier value.
 func TestSettingsRefusesOutOfRangeValue(t *testing.T) {
 	cases := []struct{ name, text string }{
 		{"flashcards.fsrs.desiredRetention", "0.5"},
@@ -513,7 +513,7 @@ func TestSettingsRefusesOutOfRangeValue(t *testing.T) {
 	}
 }
 
-// AC170: Settings refuses the learning step 30h and keeps the earlier value.
+// Settings refuses the learning step 30h and keeps the earlier value.
 func TestSettingsRefusesThirtyHourStep(t *testing.T) {
 	for _, name := range []string{"flashcards.fsrs.learningSteps", "flashcards.fsrs.relearningSteps"} {
 		t.Run(name, func(t *testing.T) {
@@ -536,7 +536,7 @@ func TestSettingsRefusesThirtyHourStep(t *testing.T) {
 	}
 }
 
-// AC109, AC171: with the feature on, Settings shows the switch, the group
+// With the feature on, Settings shows the switch, the group
 // key, the daily limits and the FSRS values, and no algorithm choice.
 func TestSettingsShowsFlashcardRowsWhenOn(t *testing.T) {
 	a, root := newFeatureTestApp(t)
