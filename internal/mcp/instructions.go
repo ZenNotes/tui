@@ -9,8 +9,8 @@ import (
 
 // ResolveInstructions is the effective system instruction: the user's
 // override from `<userData>/zennotes.mcp-instructions.md` (written by
-// Settings → MCP in the desktop app) when present, the compiled default
-// otherwise.
+// Settings → Connectors in the desktop app, Settings → MCP before 2.96) when
+// present, the compiled default otherwise.
 func ResolveInstructions() string {
 	raw, err := os.ReadFile(config.MCPInstructionsPath())
 	if err == nil && strings.TrimSpace(string(raw)) != "" {

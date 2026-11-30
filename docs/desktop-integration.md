@@ -68,7 +68,8 @@ neither `--token`, `ZENNOTES_REMOTE_TOKEN` nor the desktop profile supplies one,
 mode uses the token `zn connect` saved for the same server URL. The lookup is keyed
 by the URL the desktop selected, so it authenticates that server and never selects
 a different one. Since desktop 2.69 the app can write that entry itself, on request:
-Settings > MCP > Server token > Let assistants use it. It writes the same
+Settings > Connectors > Server token > Let assistants use it (the page is named
+MCP before desktop 2.96). It writes the same
 `credentials.toml` line `zn connect --no-default` would, removes it again on Stop
 sharing or when the server is forgotten, and never touches a token saved with
 `zn connect`.
@@ -87,9 +88,9 @@ and the desktop's own `zn mcp`) takes the same flags with the same rules, from
 `packages/shared-domain/src/mcp-scope.ts` in ZenNotes/zennotes, and both engines
 answer the shared fixture `internal/mcp/testdata/mcp-scope.json` the same way on
 the tools they share (`zn mcp` has eleven the desktop's does not yet), so a
-client is scoped whichever runtime Settings → MCP installed for it. Settings → MCP
-shows a client with hand-added flags as needing an update; updating it there drops
-them.
+client is scoped whichever runtime Settings → Connectors installed for it (the page
+is named MCP before desktop 2.96). Settings → Connectors shows a client with
+hand-added flags as needing an update; updating it there drops them.
 
 ## Creation dates
 
