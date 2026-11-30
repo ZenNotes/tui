@@ -204,7 +204,7 @@ func helpLines(a *App, filter string) []string {
 		"Calendar: h j k l [ ] t\tMove days and months, t is today; Esc cycles month, week and day; Enter and Tab move focus to the day's tasks and the No-date strip; o opens the daily note",
 		"Calendar task: T @\tMove the focused task to today; pick its due date from a menu",
 		"Week and day: j k\tScroll a busy day's column",
-		"Filter syntax\tDesktop substring matching: task/note text, !high, #tag, @field:value. Terminal operators require where:, e.g. where: is:open due:today -meeting",
+		"Filter syntax\tText matches task/note text, !high, #tag, @field:value. Start with where: to combine terms, e.g. where: is:open due:today -meeting; the desktop reads the same terms from 2.96.0",
 		"Board status\tToday / Upcoming / No due date / In progress / Waiting / Done; custom status uses field:status. Folder boards do not move cards between folders.",
 		"F2 / :boardoptions\tView actions, saved filters, grouping, folder root, labels and persistent card order",
 		"",

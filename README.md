@@ -608,8 +608,10 @@ reloads it afterwards. In Vim mode, `Ctrl+Z` suspends to the shell.
   frontmatter fields on each card, as in `["owner", "sprint"]`. A task
   note's card is one line, since its title is the note's name. Filters match the desktop's substring search over task text,
   note titles, `!priority`, `#tags` and `@fields`. `:filters` / `:savefilter`
-  manage shared named queries. Prefix terminal operators with `where:`,
-  for example `where: is:open due:today -meeting`.
+  manage shared named queries. Start a query with `where:` to combine
+  terms, for example `where: is:open due:today -meeting`; the desktop
+  reads the same terms from 2.96.0, so a saved filter picks the same
+  tasks in both.
   The calendar has month, week and day views; `Esc` cycles them, and a
   start in `calendar` mode always opens the month grid. On a narrow
   terminal the month shows a compact grid with a count per day and the

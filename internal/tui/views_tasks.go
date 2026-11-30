@@ -144,6 +144,12 @@ func (v *tasksView) refresh(a *App) {
 // note title, `key:value` terms match tag, note, due, priority, status,
 // folder or any custom field.
 func filterTasks(tasks []vault.Task, filter string) []vault.Task {
+	return filterTasksAt(tasks, filter, time.Now())
+}
+
+// filterTasksAt is filterTasks on the day `now` falls on, which due:today
+// and due:overdue count from. The shared case table names its own today.
+func filterTasksAt(tasks []vault.Task, filter string, now time.Time) []vault.Task {
 	terms := strings.Fields(strings.ToLower(strings.TrimSpace(filter)))
 	if len(terms) == 0 {
 		return tasks
@@ -152,7 +158,7 @@ func filterTasks(tasks []vault.Task, filter string) []vault.Task {
 	for _, t := range tasks {
 		ok := true
 		for _, term := range terms {
-			if !taskMatchesTerm(t, term) {
+			if !taskMatchesTerm(t, term, now) {
 				ok = false
 				break
 			}
@@ -164,7 +170,7 @@ func filterTasks(tasks []vault.Task, filter string) []vault.Task {
 	return out
 }
 
-func taskMatchesTerm(t vault.Task, term string) bool {
+func taskMatchesTerm(t vault.Task, term string, now time.Time) bool {
 	negate := false
 	if strings.HasPrefix(term, "-") && len(term) > 1 {
 		negate = true
@@ -186,9 +192,9 @@ func taskMatchesTerm(t vault.Task, term string) bool {
 			due := vault.TaskDeadline(t)
 			switch val {
 			case "today":
-				match = due == vault.TodayISO(time.Now())
+				match = due == vault.TodayISO(now)
 			case "overdue":
-				match = vault.IsOverdue(t, time.Now())
+				match = vault.IsOverdue(t, now)
 			case "none":
 				match = due == ""
 			case "any":

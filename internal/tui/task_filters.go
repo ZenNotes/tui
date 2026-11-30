@@ -6,14 +6,24 @@ import (
 	"github.com/ZenNotes/tui/internal/vault"
 	"sort"
 	"strings"
+	"time"
 )
 
-// Shared saved queries have the desktop's substring semantics. The terminal's
-// structured operators remain available behind an explicit where: prefix.
+// A saved query is one line of config.toml that the desktop reads too, so it
+// has to pick the same tasks in both. Without a prefix it is the desktop's
+// substring match. Behind where: it is the term grammar of filterTasks, which
+// the desktop mirrors from 2.96.0 (packages/shared-domain/src/task-where.ts
+// in ZenNotes/zennotes): change one, change both.
+// testdata/task-where.cases.json is the table both test suites run.
 func filterTaskQuery(tasks []vault.Task, query string) []vault.Task {
+	return filterTaskQueryAt(tasks, query, time.Now())
+}
+
+// filterTaskQueryAt is filterTaskQuery on the day `now` falls on.
+func filterTaskQueryAt(tasks []vault.Task, query string, now time.Time) []vault.Task {
 	q := strings.ToLower(strings.TrimSpace(query))
 	if strings.HasPrefix(q, "where:") {
-		return filterTasks(tasks, strings.TrimSpace(q[len("where:"):]))
+		return filterTasksAt(tasks, strings.TrimSpace(q[len("where:"):]), now)
 	}
 	if q == "" {
 		return tasks

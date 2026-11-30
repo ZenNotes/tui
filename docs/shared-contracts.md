@@ -19,6 +19,10 @@ behavior fixtures from `ZenNotes/zennotes`, not another repository's source tree
   Do not sync over this file until they match.
 - `internal/vault/testdata/task-recurrence.cases.json` is the check-off table for
   recurring tasks, from `packages/shared-domain`, which the desktop runs too.
+- `internal/tui/testdata/task-where.cases.json` is the table for the `where:`
+  grammar of the Tasks filter, from `packages/shared-domain` too. The grammar
+  started here and the desktop mirrors it, so a saved filter picks the same
+  tasks in both apps.
 - Adjacent `.source.json` files record each upstream path and SHA-256. Tests
   verify the checked-in bytes before interpreting the contract.
 
