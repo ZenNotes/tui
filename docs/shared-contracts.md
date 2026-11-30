@@ -17,6 +17,14 @@ behavior fixtures from `ZenNotes/zennotes`, not another repository's source tree
   from the desktop's fixture, added here by hand and held in both files. The two
   copies differ for now, because the asset cases have not reached the desktop's.
   Do not sync over this file until they match.
+- `internal/mcp/testdata/mcp-instructions.md` is what an MCP client is told when
+  it connects: the desktop's instructions (`apps/desktop/src/mcp/instructions.ts`)
+  followed by one newline. `internal/mcp/instructions_contract_test.go` holds
+  `DefaultInstructions`, and what `zn mcp` answers `initialize` with when there
+  is no override file and no scope, to it byte for byte. The desktop's text is
+  the source: change the words there, sync the fixture, then bring
+  `DefaultInstructions` to it. A user's own `zennotes.mcp-instructions.md` and
+  the `## Access` section a scope appends are outside this fixture.
 - `internal/vault/testdata/task-recurrence.cases.json` is the check-off table for
   recurring tasks, from `packages/shared-domain`, which the desktop runs too.
 - Adjacent `.source.json` files record each upstream path and SHA-256. Tests
