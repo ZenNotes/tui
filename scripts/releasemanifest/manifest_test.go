@@ -182,6 +182,65 @@ func TestBuildWithoutKey(t *testing.T) {
 	}
 }
 
+// A release also carries every archive under a name without the version
+// (.goreleaser.yaml, zn-unversioned), listed in the same checksums.txt.
+// Desktop accepts a manifest only when each URL is the versioned one, so those
+// extra files must change nothing: the manifest is byte for byte the one a
+// release without them gets.
+func TestBuildIgnoresTheUnversionedArchives(t *testing.T) {
+	requireProbeHost(t)
+	dist := fakeDist(t, goodProbe)
+	t.Setenv(testKeyEnv, "")
+	var stdout, stderr bytes.Buffer
+	if err := run(buildArgs(dist), &stdout, &stderr); err != nil {
+		t.Fatalf("%v\n%s", err, stderr.String())
+	}
+	before, err := os.ReadFile(filepath.Join(dist, "terminal-release.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sums, err := os.ReadFile(filepath.Join(dist, "checksums.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra := string(sums)
+	for _, target := range targets {
+		versioned := fmt.Sprintf("zn_%s_%s_%s.tar.gz", testVersion, target.goos, target.goarch)
+		unversioned := fmt.Sprintf("zn_%s_%s.tar.gz", target.goos, target.goarch)
+		data, err := os.ReadFile(filepath.Join(dist, versioned))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dist, unversioned), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		hash, err := fileSHA256(filepath.Join(dist, unversioned))
+		if err != nil {
+			t.Fatal(err)
+		}
+		extra += fmt.Sprintf("%s  %s\n", hash, unversioned)
+	}
+	extra += fmt.Sprintf("%s  zn_windows_amd64.zip\n", strings.Repeat("ab", 32))
+	if err := os.WriteFile(filepath.Join(dist, "checksums.txt"), []byte(extra), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := run(buildArgs(dist), &stdout, &stderr); err != nil {
+		t.Fatalf("%v\n%s", err, stderr.String())
+	}
+	after, err := os.ReadFile(filepath.Join(dist, "terminal-release.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatalf("the unversioned archives changed the manifest:\n%s\nwas:\n%s", after, before)
+	}
+	if strings.Contains(string(after), "/zn_linux_") || strings.Contains(string(after), "/zn_darwin_") {
+		t.Fatalf("the manifest names an unversioned archive:\n%s", after)
+	}
+}
+
 func TestBuildRejectsBadSeed(t *testing.T) {
 	dist := fakeDist(t, goodProbe)
 	short := base64.StdEncoding.EncodeToString(make([]byte, 16))

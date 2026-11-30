@@ -84,6 +84,51 @@ func TestVerifiedReleaseStaging(t *testing.T) {
 	}
 }
 
+// A release carries every archive twice: under its versioned name and under
+// one without the version, both in checksums.txt (.goreleaser.yaml,
+// zn-unversioned). `zn update` asks for the versioned name and for its line in
+// the checksum file, so the second set changes nothing, even when it comes
+// first and holds something else.
+func TestStagingTakesTheVersionedArchiveBesideAnUnversionedOne(t *testing.T) {
+	versioned := archive(t, "zn", "the versioned archive")
+	unversioned := archive(t, "zn", "the archive without a version")
+	sum := func(b []byte) string {
+		h := sha256.Sum256(b)
+		return hex.EncodeToString(h[:])
+	}
+	sums := sum(unversioned) + "  zn_linux_amd64.tar.gz\n" + sum(versioned) + "  zn_0.5.0_linux_amd64.tar.gz\n"
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "/releases/"):
+			json.NewEncoder(w).Encode(Release{Tag: "v0.5.0", Assets: []Asset{
+				{Name: "zn_linux_amd64.tar.gz", Size: int64(len(unversioned)), URL: srv.URL + "/unversioned"},
+				{Name: "zn_0.5.0_linux_amd64.tar.gz", Size: int64(len(versioned)), URL: srv.URL + "/versioned"},
+				{Name: "checksums.txt", Size: int64(len(sums)), URL: srv.URL + "/sums"},
+			}})
+		case r.URL.Path == "/sums":
+			w.Write([]byte(sums))
+		case r.URL.Path == "/versioned":
+			w.Write(versioned)
+		default:
+			w.Write(unversioned)
+		}
+	}))
+	defer srv.Close()
+	client := &Client{HTTP: srv.Client(), APIBase: srv.URL}
+	rel, err := client.Lookup(context.Background(), CLI, "0.5.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := client.Stage(context.Background(), CLI, rel, "linux", "amd64", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "the versioned archive" {
+		t.Fatalf("candidate: %s %v", got, err)
+	}
+}
+
 func TestVersionSelection(t *testing.T) {
 	for _, invalid := range []string{"../main", "v1", "1.2.3/path", "latest?draft=true", "-1.2.3"} {
 		if _, err := NormalizeVersion(invalid); err == nil {

@@ -111,6 +111,26 @@ tar -xzf zn_*_linux_amd64.tar.gz
 sudo install -m 755 zn /usr/local/bin/zn
 ```
 
+Each archive is published under two names: with the version
+(`zn_0.20.0_linux_amd64.tar.gz`) and without it (`zn_linux_amd64.tar.gz`), so
+the latest release always has the same address. `checksums.txt` lists both. On
+Linux, this downloads the archive for your machine, checks it against
+`checksums.txt`, and unpacks and installs `zn` only if it matches:
+
+```bash
+arch=$(uname -m | sed -e 's/^x86_64$/amd64/' -e 's/^aarch64$/arm64/')
+url=https://github.com/ZenNotes/tui/releases/latest/download
+curl -fsSLO "$url/zn_linux_$arch.tar.gz" &&
+  curl -fsSLO "$url/checksums.txt" &&
+  grep " zn_linux_$arch.tar.gz\$" checksums.txt | sha256sum -c - &&
+  tar -xzf "zn_linux_$arch.tar.gz" zn &&
+  sudo install -m 755 zn /usr/local/bin/zn
+```
+
+It needs `curl`, `tar` and `sha256sum`, and stops at the first step that fails:
+a machine that is neither x86_64 nor arm64 has no archive to download. The names
+without a version start with the first release after v0.20.0.
+
 **Use Go.** With Go 1.26 or newer installed (an older `go` from 1.21 on
 fetches the right toolchain by itself):
 
