@@ -131,7 +131,7 @@ func (a *App) parityCommands() []command {
 				return fmt.Errorf("no note is active")
 			}
 			if folder, _ := a.folderOfPath(buf.path); folder != vault.FolderTrash {
-				return fmt.Errorf("only notes in the trash can be deleted permanently; :delete moves this one there first")
+				return fmt.Errorf("only notes in the trash can be deleted permanently; :trashnote moves this one there first")
 			}
 			a.deleteNoteForever(buf.path)
 			return nil

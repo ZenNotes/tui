@@ -927,16 +927,17 @@ func (sb *scopedBackend) MoveToTrash(ctx context.Context, rel string) (vault.Not
 	return trashed, sb.exitRefusal(ctx, err)
 }
 
-// restoreTarget checks that a note brought back to the inbox lands where the
-// client can see it: the same subpath under the inbox bucket.
-func (sb *scopedBackend) restoreTarget(ctx context.Context, rel string) (vault.NoteMeta, error) {
+// restoreTarget checks that a note brought back lands where the client can
+// see it: the same subpath under the folder it goes back to, which folder
+// names.
+func (sb *scopedBackend) restoreTarget(ctx context.Context, rel string, folder func(meta vault.NoteMeta) vault.NoteFolder) (vault.NoteMeta, error) {
 	meta, err := sb.noteFor(ctx, rel, AccessWrite)
 	if err != nil {
 		return vault.NoteMeta{}, err
 	}
 	v, _ := sb.load(ctx)
 	sub := vault.FolderSubpathOf(meta.Path, meta.Folder, v.primaryAtRoot, v.paths)
-	spelled, err := v.destination(vault.FolderInbox, sub)
+	spelled, err := v.destination(folder(meta), sub)
 	if err != nil {
 		return vault.NoteMeta{}, err
 	}
@@ -951,7 +952,7 @@ func (sb *scopedBackend) restoreTarget(ctx context.Context, rel string) (vault.N
 }
 
 func (sb *scopedBackend) UnarchiveNote(ctx context.Context, rel string) (vault.NoteMeta, error) {
-	meta, err := sb.restoreTarget(ctx, rel)
+	meta, err := sb.restoreTarget(ctx, rel, func(vault.NoteMeta) vault.NoteFolder { return vault.FolderInbox })
 	if err != nil {
 		return vault.NoteMeta{}, err
 	}
@@ -959,31 +960,43 @@ func (sb *scopedBackend) UnarchiveNote(ctx context.Context, rel string) (vault.N
 	return restored, sb.exitRefusal(ctx, err)
 }
 
-// RestoreFromTrash puts a note back where it was trashed from. On a vault on
-// this machine that can be the Archive or the Quick Notes
-// (.zennotes/trash-origins.json): going back there is the lifecycle move
-// archive_note makes, checked the same way. Anywhere else the note comes back
-// to the notes area, checked as unarchive_note is.
+// RestoreFromTrash puts a trashed note back in the folder it was trashed
+// from, which the trash origins record names: the Archive or the Quick Notes
+// as well as the notes area. On a vault on this machine the record is read
+// first and the restore checked there. A server keeps the record to itself,
+// so there the notes area is checked as before and the restore checked where
+// it landed: a note that landed where the client cannot see goes back to the
+// trash, and the client gets the usual refusal. The desktop's scoped backend
+// does the same.
 func (sb *scopedBackend) RestoreFromTrash(ctx context.Context, rel string) (vault.NoteMeta, error) {
-	if local, ok := sb.inner.(*backend.Local); ok {
-		meta, err := sb.noteFor(ctx, rel, AccessWrite)
-		if err != nil {
-			return vault.NoteMeta{}, err
+	known := false
+	meta, err := sb.restoreTarget(ctx, rel, func(m vault.NoteMeta) vault.NoteFolder {
+		if local, ok := sb.inner.(*backend.Local); ok {
+			known = true
+			return local.Vault().TrashRestoreFolder(m.Path)
 		}
-		if target := local.Vault().TrashRestoreFolder(meta.Path); target != vault.FolderInbox {
-			if err := sb.exitOpen(ctx, meta, target); err != nil {
-				return vault.NoteMeta{}, err
-			}
-			restored, err := sb.inner.RestoreFromTrash(ctx, meta.Path)
-			return restored, sb.exitRefusal(ctx, err)
-		}
-	}
-	meta, err := sb.restoreTarget(ctx, rel)
+		return vault.FolderInbox
+	})
 	if err != nil {
 		return vault.NoteMeta{}, err
 	}
 	restored, err := sb.inner.RestoreFromTrash(ctx, meta.Path)
-	return restored, sb.exitRefusal(ctx, err)
+	if err := sb.exitRefusal(ctx, err); err != nil {
+		return vault.NoteMeta{}, err
+	}
+	if !known && restored.Folder != vault.FolderInbox && sb.scope.Restricted() {
+		v, err := sb.load(ctx)
+		if err != nil {
+			return vault.NoteMeta{}, err
+		}
+		if !v.visible(restored.Path) {
+			if _, err := sb.inner.MoveToTrash(ctx, restored.Path); err != nil {
+				return vault.NoteMeta{}, err
+			}
+			return vault.NoteMeta{}, v.createRefusal()
+		}
+	}
+	return restored, nil
 }
 
 func (sb *scopedBackend) DuplicateNote(ctx context.Context, rel string) (vault.NoteMeta, error) {

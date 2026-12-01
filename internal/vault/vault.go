@@ -1013,11 +1013,7 @@ func (v *Vault) RenameFolder(folder NoteFolder, oldSubpath, newSubpath string) (
 		return "", err
 	}
 	v.invalidateLayout()
-	if folder == FolderTrash {
-		v.updateTrashOrigins(func(o TrashOrigins) TrashOrigins {
-			return moveTrashedUnder(o, v.relPosix(oldAbs), v.relPosix(newAbs))
-		})
-	}
+	v.trackTrashMove(v.relPosix(oldAbs), folder, v.relPosix(newAbs), folder)
 	// The Tasks folder lists name on-disk paths, so they follow the folder: a
 	// renamed Task folder left behind would empty Tasks (#962). So does the
 	// template folder (ZenNotes/zennotes#1024), and its icon and color.

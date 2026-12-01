@@ -159,23 +159,42 @@ func ForgetTrashedUnder(origins TrashOrigins, dir string) TrashOrigins {
 	return next
 }
 
-// moveTrashedUnder carries every entry at or under oldDir to the same place
-// under newDir: a folder in the trash renamed keeps its notes' origins.
-func moveTrashedUnder(origins TrashOrigins, oldDir, newDir string) TrashOrigins {
+// FollowMove is the record after a note or folder moved from the path from
+// in folder fromFolder to the path to in folder toFolder (a rename, a Move,
+// an Archive or a trash). Within the trash, every entry at or under from
+// moves to the same place under to, and whatever the record said at or under
+// to goes; into the trash, the origin is recorded as RecordTrashed does; out
+// of the trash, everything at or under from is forgotten; a move that never
+// touches the trash leaves the record alone.
+func FollowMove(origins TrashOrigins, from string, fromFolder NoteFolder, to string, toFolder NoteFolder) TrashOrigins {
+	switch {
+	case fromFolder == FolderTrash && toFolder == FolderTrash:
+		return moveTrashed(origins, from, to)
+	case toFolder == FolderTrash:
+		return RecordTrashed(origins, to, fromFolder)
+	case fromFolder == FolderTrash:
+		return ForgetTrashedUnder(origins, from)
+	default:
+		return origins
+	}
+}
+
+func moveTrashed(origins TrashOrigins, from, to string) TrashOrigins {
+	if from == to {
+		return origins
+	}
+	under := func(path, dir string) bool { return path == dir || strings.HasPrefix(path, dir+"/") }
 	next := TrashOrigins{}
 	changed := false
 	for path, origin := range origins {
 		switch {
-		case path == oldDir:
-			next[newDir] = origin
+		case under(path, from):
+			next[to+path[len(from):]] = origin
 			changed = true
-		case strings.HasPrefix(path, oldDir+"/"):
-			next[newDir+strings.TrimPrefix(path, oldDir)] = origin
+		case under(path, to):
 			changed = true
 		default:
-			if _, taken := next[path]; !taken {
-				next[path] = origin
-			}
+			next[path] = origin
 		}
 	}
 	if !changed {
@@ -270,23 +289,13 @@ func (v *Vault) TrashRestoreFolder(rel string) NoteFolder {
 	return TrashRestoreTarget(v.readTrashOrigins(), v.relPosix(abs))
 }
 
-// trackTrashMove keeps the record in step with a note moved from srcRel in
-// folder src to destRel in folder dest. Into the trash records where it came
-// from; out of the trash forgets it; within the trash carries its origin to
-// the new path.
+// trackTrashMove keeps the record in step with a note or folder moved from
+// srcRel in folder src to destRel in folder dest.
 func (v *Vault) trackTrashMove(srcRel string, src NoteFolder, destRel string, dest NoteFolder) {
 	if src != FolderTrash && dest != FolderTrash {
 		return
 	}
 	v.updateTrashOrigins(func(o TrashOrigins) TrashOrigins {
-		switch {
-		case src == FolderTrash && dest == FolderTrash:
-			origin := TrashRestoreTarget(o, srcRel)
-			return RecordTrashed(ForgetTrashed(o, srcRel), destRel, origin)
-		case dest == FolderTrash:
-			return RecordTrashed(o, destRel, src)
-		default:
-			return ForgetTrashed(o, srcRel)
-		}
+		return FollowMove(o, srcRel, src, destRel, dest)
 	})
 }

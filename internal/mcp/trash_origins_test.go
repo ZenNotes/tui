@@ -1,10 +1,12 @@
 package mcp
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/ZenNotes/tui/internal/backend"
 	"github.com/ZenNotes/tui/internal/vault"
 )
 
@@ -86,4 +88,45 @@ func TestScopedRestoreFromTrashIsCheckedWhereItLands(t *testing.T) {
 			t.Errorf("got %q, want %q", text, want)
 		}
 	})
+}
+
+// A server keeps the trash origins record to itself, so a scoped client's
+// restore is checked where the note landed: one the server put back in the
+// Archive, outside what the client may see, goes back to the trash and the
+// client gets the usual refusal. The fake server here is a vault on this
+// machine behind a wrapper, so the scoped backend cannot read its record.
+func TestScopedRestoreOnAServerThatLandsOutOfScopeIsUndone(t *testing.T) {
+	root := seedLinkedVault(t, nil)
+	plantNote(t, root, "trash/Projects/Old.md")
+	plantOrigins(t, root, vault.TrashOrigins{"trash/Projects/Old.md": vault.FolderArchive})
+	local, err := backend.New(backend.Target{Kind: backend.KindLocal, Root: root}, backend.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := struct{ Backend }{local}
+	scope := testScope(t, "write", []string{"Projects", "trash"}, nil)
+	_, err = CallToolScoped(context.Background(), "restore_from_trash", map[string]any{"path": "trash/Projects/Old.md"}, server, scope)
+	if want := "This assistant can create and move notes only inside: Projects, trash."; err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %q", err, want)
+	}
+	if _, err := os.Stat(filepath.Join(root, "archive", "Projects", "Old.md")); err == nil {
+		t.Fatal("the note stayed in the Archive, outside the scope")
+	}
+	if _, err := os.Stat(filepath.Join(root, "trash", "Projects", "Old.md")); err != nil {
+		t.Fatal("the note is not back in the trash:", err)
+	}
+	// Back in the trash it still remembers the Archive.
+	data, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(vault.TrashOriginsPath)))
+	if got := vault.ParseTrashOrigins(string(data)); got["trash/Projects/Old.md"] != vault.FolderArchive {
+		t.Fatalf("record %v", got)
+	}
+
+	// The same restore by a client that can see the Archive stands.
+	wide := testScope(t, "write", []string{"Projects", "trash", "archive"}, nil)
+	if _, err := CallToolScoped(context.Background(), "restore_from_trash", map[string]any{"path": "trash/Projects/Old.md"}, struct{ Backend }{local}, wide); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "archive", "Projects", "Old.md")); err != nil {
+		t.Fatal("not restored to the Archive:", err)
+	}
 }

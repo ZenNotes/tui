@@ -115,7 +115,7 @@ func helpLines(a *App, filter string) []string {
 		"Ctrl+X Ctrl+O in insert mode\tThe same tag menu on demand (Vim's omni completion; Ctrl+X Ctrl+] and Ctrl+Space also open it): every tag when nothing is typed yet, and a plain word becomes #tag",
 		":s/x/y/g :%s :g/pat/d :v :sort :norm\tSubstitute, global, sort and normal, with ranges",
 		":move inbox/Work :mv archive\tMove the note to a folder",
-		":rename <title> :delete :archive :restore :duplicate :favorite\tNote actions",
+		":rename <title> :trashnote :archive :restore :duplicate :favorite\tNote actions",
 		":tasks :tags :trash :quick :archived :home :help :settings\tOpen a view",
 		":daily [date] :weekly :monthly\tPeriodic notes (yesterday, tomorrow, +2, 2026-03-01)",
 		":template <name> :insert <name>\tTemplates",

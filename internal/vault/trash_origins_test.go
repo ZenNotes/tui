@@ -49,6 +49,15 @@ type trashOriginsCases struct {
 		Dir     string       `json:"dir"`
 		After   TrashOrigins `json:"after"`
 	} `json:"forgetUnder"`
+	Move []struct {
+		Name       string       `json:"name"`
+		Origins    TrashOrigins `json:"origins"`
+		From       string       `json:"from"`
+		FromFolder NoteFolder   `json:"fromFolder"`
+		To         string       `json:"to"`
+		ToFolder   NoteFolder   `json:"toFolder"`
+		After      TrashOrigins `json:"after"`
+	} `json:"move"`
 }
 
 func loadTrashOriginsCases(t *testing.T) trashOriginsCases {
@@ -72,7 +81,7 @@ func loadTrashOriginsCases(t *testing.T) trashOriginsCases {
 	if err := json.Unmarshal(data, &c); err != nil {
 		t.Fatal(err)
 	}
-	if len(c.Parse) == 0 || len(c.Serialize) == 0 || len(c.Record) == 0 || len(c.Restore) == 0 || len(c.Forget) == 0 || len(c.ForgetUnder) == 0 {
+	if len(c.Parse) == 0 || len(c.Serialize) == 0 || len(c.Record) == 0 || len(c.Restore) == 0 || len(c.Forget) == 0 || len(c.ForgetUnder) == 0 || len(c.Move) == 0 {
 		t.Fatal("a section of the trash origins table is empty")
 	}
 	return c
@@ -153,6 +162,17 @@ func TestSharedTrashOriginsContract(t *testing.T) {
 			}
 		})
 	}
+	for _, tc := range c.Move {
+		t.Run("move/"+tc.Name, func(t *testing.T) {
+			before := maps.Clone(tc.Origins)
+			if got := FollowMove(tc.Origins, tc.From, tc.FromFolder, tc.To, tc.ToFolder); !sameOrigins(got, tc.After) {
+				t.Fatalf("got %v, want %v", got, tc.After)
+			}
+			if !sameOrigins(tc.Origins, before) {
+				t.Fatal("the record passed in was changed")
+			}
+		})
+	}
 }
 
 // JSON.stringify escapes only the quote, the backslash and control
@@ -173,22 +193,6 @@ func TestSerializeTrashOriginsMatchesJavaScript(t *testing.T) {
 		"  }\n}\n"
 	if got != want {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
-	}
-}
-
-func TestMoveTrashedUnder(t *testing.T) {
-	got := moveTrashedUnder(TrashOrigins{
-		"trash/Work/a.md":     FolderArchive,
-		"trash/Workshop/b.md": FolderQuick,
-		"trash/c.md":          FolderArchive,
-	}, "trash/Work", "trash/Jobs/Work")
-	want := TrashOrigins{
-		"trash/Jobs/Work/a.md": FolderArchive,
-		"trash/Workshop/b.md":  FolderQuick,
-		"trash/c.md":           FolderArchive,
-	}
-	if !sameOrigins(got, want) {
-		t.Fatalf("got %v, want %v", got, want)
 	}
 }
 
@@ -590,5 +594,29 @@ func TestTheRecordIsNeverANote(t *testing.T) {
 	}
 	if _, err := v.ReadNote(TrashOriginsPath); err == nil {
 		t.Fatal("the record reads as a note")
+	}
+}
+
+// A note with no entry moved, inside the trash, onto a path a stale entry
+// names takes that path without its origin: the stale entry goes.
+func TestAMoveInTheTrashOntoAStaleEntryClearsIt(t *testing.T) {
+	v := newTestVault(t)
+	writeFile(t, filepath.Join(v.Root(), ".zennotes", "trash-origins.json"),
+		SerializeTrashOrigins(TrashOrigins{"trash/b.md": FolderQuick}))
+	writeFile(t, filepath.Join(v.Root(), "trash", "Work", "b.md"), "# b\n")
+	moved, err := v.MoveNote("trash/Work/b.md", FolderTrash, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved.Path != "trash/b.md" {
+		t.Fatalf("moved to %s", moved.Path)
+	}
+	wantOrigins(t, v, TrashOrigins{})
+	restored, err := v.RestoreFromTrash(moved.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored.Path != "inbox/b.md" {
+		t.Fatalf("restored to %s", restored.Path)
 	}
 }

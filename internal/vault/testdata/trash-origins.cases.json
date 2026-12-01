@@ -76,5 +76,88 @@
       "dir": "Bin",
       "after": { "trash/b.md": "quick" }
     }
+  ],
+  "move": [
+    {
+      "name": "a note renamed in the trash keeps its origin",
+      "origins": { "trash/Work/Plan.md": "archive" },
+      "from": "trash/Work/Plan.md",
+      "fromFolder": "trash",
+      "to": "trash/Work/Plan B.md",
+      "toFolder": "trash",
+      "after": { "trash/Work/Plan B.md": "archive" }
+    },
+    {
+      "name": "a folder renamed in the trash takes what is under it, and only that",
+      "origins": { "trash/Work/a.md": "archive", "trash/Work/Sub/b.md": "quick", "trash/Workshop/c.md": "archive" },
+      "from": "trash/Work",
+      "fromFolder": "trash",
+      "to": "trash/Jobs",
+      "toFolder": "trash",
+      "after": { "trash/Jobs/a.md": "archive", "trash/Jobs/Sub/b.md": "quick", "trash/Workshop/c.md": "archive" }
+    },
+    {
+      "name": "moved in the trash onto a stale entry",
+      "origins": { "trash/b.md": "quick" },
+      "from": "trash/Work/b.md",
+      "fromFolder": "trash",
+      "to": "trash/b.md",
+      "toFolder": "trash",
+      "after": {}
+    },
+    {
+      "name": "a note with no entry renamed in the trash",
+      "origins": { "trash/other.md": "archive" },
+      "from": "trash/a.md",
+      "fromFolder": "trash",
+      "to": "trash/b.md",
+      "toFolder": "trash",
+      "after": { "trash/other.md": "archive" }
+    },
+    {
+      "name": "moved into the trash from the Archive",
+      "origins": {},
+      "from": "archive/Work/Plan.md",
+      "fromFolder": "archive",
+      "to": "trash/Plan.md",
+      "toFolder": "trash",
+      "after": { "trash/Plan.md": "archive" }
+    },
+    {
+      "name": "moved into the trash from the notes area clears a stale entry",
+      "origins": { "trash/Plan.md": "quick" },
+      "from": "Plan.md",
+      "fromFolder": "inbox",
+      "to": "trash/Plan.md",
+      "toFolder": "trash",
+      "after": {}
+    },
+    {
+      "name": "moved out of the trash by Move",
+      "origins": { "trash/Plan.md": "archive", "trash/b.md": "quick" },
+      "from": "trash/Plan.md",
+      "fromFolder": "trash",
+      "to": "Projects/Plan.md",
+      "toFolder": "inbox",
+      "after": { "trash/b.md": "quick" }
+    },
+    {
+      "name": "archived from the trash",
+      "origins": { "trash/Plan.md": "quick" },
+      "from": "trash/Plan.md",
+      "fromFolder": "trash",
+      "to": "archive/Plan.md",
+      "toFolder": "archive",
+      "after": {}
+    },
+    {
+      "name": "a move that never touches the trash",
+      "origins": { "trash/Plan.md": "archive" },
+      "from": "Plan.md",
+      "fromFolder": "inbox",
+      "to": "archive/Plan.md",
+      "toFolder": "archive",
+      "after": { "trash/Plan.md": "archive" }
+    }
   ]
 }
