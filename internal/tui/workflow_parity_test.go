@@ -363,9 +363,9 @@ func TestBulkFolderMovePreservesHierarchyAndFailedMarks(t *testing.T) {
 	}
 }
 
-// :delete and :del are Vim's line delete, in the editor here as in the
-// desktop app; they never trash the note, from the editor or from a view.
-// :trashnote does.
+// :delete and :del are Vim's line delete, here as in the desktop app, and no
+// longer names of Move note to trash: the help listed :delete as the way to
+// trash a note, which it never did. :trashnote does.
 func TestDeleteIsVimsLineDeleteAndTrashnoteTrashes(t *testing.T) {
 	a, root := newFeatureTestApp(t)
 	a.openNote("note.md", true)

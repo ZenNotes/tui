@@ -246,9 +246,9 @@ func (a *App) commandTable() []command {
 			}
 			return a.saveAs(buf, cmd.Args)
 		}},
-		// Not :delete or :del: those are Vim's line delete, in the editor here as
-		// in the desktop app, and a name that trashed the note from a view but
-		// deleted a line in the editor did two different things.
+		// Not :delete or :del: those are Vim's line delete, here as in the
+		// desktop app, and the editor runs its own :delete before this table.
+		// Listed here they only made the help promise a trash they never did.
 		{names: []string{"trashnote"}, title: "Move note to trash", palette: true, run: func(a *App, buf *noteBuffer, _ vim.ExCommand) error {
 			a.trashActiveNote()
 			return nil
