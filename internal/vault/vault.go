@@ -686,6 +686,7 @@ func (v *Vault) renameNoteFile(rel, nextTitle string) (NoteMeta, error) {
 		} else if err := v.relocateWithMetadata(abs, target, false); err != nil {
 			return NoteMeta{}, err
 		}
+		v.trackTrashMove(v.relPosix(abs), folder, v.relPosix(target), folder)
 		_ = v.moveNoteComments(v.relPosix(abs), v.relPosix(target))
 		_ = v.moveAgentEdit(v.relPosix(abs), v.relPosix(target))
 	}
@@ -742,17 +743,25 @@ func (v *Vault) rewriteInboundWikilinks(notesBefore []NoteMeta, oldPath, newTitl
 }
 
 func (v *Vault) moveBetweenFolders(rel string, target NoteFolder) (NoteMeta, error) {
+	return v.moveBetweenFoldersTo(rel, func(string, NoteFolder) NoteFolder { return target })
+}
+
+// moveBetweenFoldersTo moves a note to the folder pick names for it, keeping
+// its subfolder. pick sees the note's vault-relative path and folder, under
+// the vault's lock.
+func (v *Vault) moveBetweenFoldersTo(rel string, pick func(srcRel string, src NoteFolder) NoteFolder) (NoteMeta, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	// The source is classified first: unchecked, archive_note on
 	// `.zennotes/vault.json` carried the settings off to archive/vault.md.
-	abs, _, err := v.notePath(rel)
+	abs, srcFolder, err := v.notePath(rel)
 	if err != nil {
 		return NoteMeta{}, err
 	}
 	if _, err := os.Stat(abs); err != nil {
 		return NoteMeta{}, err
 	}
+	target := pick(v.relPosix(abs), srcFolder)
 	destDir, err := v.bucketDir(target, v.SubpathOf(v.relPosix(abs)))
 	if err != nil {
 		return NoteMeta{}, err
@@ -770,19 +779,29 @@ func (v *Vault) moveBetweenFolders(rel string, target NoteFolder) (NoteMeta, err
 		return NoteMeta{}, err
 	}
 	v.invalidateLayout()
+	v.trackTrashMove(v.relPosix(abs), srcFolder, v.relPosix(destAbs), target)
 	_ = v.moveNoteComments(v.relPosix(abs), v.relPosix(destAbs))
 	_ = v.moveAgentEdit(v.relPosix(abs), v.relPosix(destAbs))
 	return v.readMeta(destAbs, target, v.Settings().TypstPreambleFolder)
 }
 
-// MoveToTrash soft-deletes a note, keeping its subfolder for a later restore.
+// MoveToTrash soft-deletes a note, keeping its subfolder for a later restore
+// and recording, for a note from the Archive or the Quick Notes, where it came
+// from (.zennotes/trash-origins.json).
 func (v *Vault) MoveToTrash(rel string) (NoteMeta, error) {
 	return v.moveBetweenFolders(rel, FolderTrash)
 }
 
-// RestoreFromTrash moves a trashed note back to the inbox.
+// RestoreFromTrash moves a trashed note back where it was trashed from, the
+// Archive or the Quick Notes when the record says so and the notes area
+// otherwise, keeping its subfolder.
 func (v *Vault) RestoreFromTrash(rel string) (NoteMeta, error) {
-	return v.moveBetweenFolders(rel, FolderInbox)
+	return v.moveBetweenFoldersTo(rel, func(srcRel string, src NoteFolder) NoteFolder {
+		if src != FolderTrash {
+			return FolderInbox
+		}
+		return TrashRestoreTarget(v.readTrashOrigins(), srcRel)
+	})
 }
 
 // ArchiveNote moves a note into the archive.
@@ -829,6 +848,7 @@ func (v *Vault) MoveNote(rel string, target NoteFolder, targetSubpath string) (N
 		return NoteMeta{}, err
 	}
 	v.invalidateLayout()
+	v.trackTrashMove(v.relPosix(oldAbs), folder, v.relPosix(destAbs), target)
 	_ = v.moveNoteComments(v.relPosix(oldAbs), v.relPosix(destAbs))
 	_ = v.moveAgentEdit(v.relPosix(oldAbs), v.relPosix(destAbs))
 	return v.readMeta(destAbs, target, v.Settings().TypstPreambleFolder)
@@ -865,7 +885,7 @@ func (v *Vault) DuplicateNote(rel string) (NoteMeta, error) {
 func (v *Vault) DeleteNote(rel string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	abs, _, err := v.notePath(rel)
+	abs, folder, err := v.notePath(rel)
 	if err != nil {
 		return err
 	}
@@ -877,6 +897,9 @@ func (v *Vault) DeleteNote(rel string) error {
 		return err
 	}
 	v.invalidateLayout()
+	if folder == FolderTrash {
+		v.updateTrashOrigins(func(o TrashOrigins) TrashOrigins { return ForgetTrashed(o, v.relPosix(abs)) })
+	}
 	if err := v.removeMetadata(v.relPosix(abs), false); err != nil {
 		return err
 	}
@@ -889,20 +912,39 @@ func (v *Vault) EmptyTrash() error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	trashDir := v.FolderRoot(FolderTrash)
+	trashRel := v.relPosix(trashDir)
 	entries, err := os.ReadDir(trashDir)
 	if err != nil {
+		// No trash folder: nothing in it has an origin worth keeping.
+		v.updateTrashOrigins(func(o TrashOrigins) TrashOrigins { return ForgetTrashedUnder(o, trashRel) })
 		return nil
 	}
-	trashRel := v.relPosix(trashDir)
+	// The trash folder can be remapped (systemFolderPaths), so origins are
+	// forgotten under the resolved trash root: all of them once the trash is
+	// empty, and only what was removed when a removal fails part way.
+	var removed []string
+	defer func() {
+		v.updateTrashOrigins(func(o TrashOrigins) TrashOrigins {
+			if len(removed) == len(entries) {
+				return ForgetTrashedUnder(o, trashRel)
+			}
+			for _, rel := range removed {
+				o = ForgetTrashedUnder(o, rel)
+			}
+			return o
+		})
+	}()
 	for _, e := range entries {
+		entryRel := trashRel + "/" + e.Name()
 		if err := os.RemoveAll(filepath.Join(trashDir, e.Name())); err != nil {
 			return err
 		}
-		if err := v.removeMetadata(trashRel+"/"+e.Name(), e.IsDir()); err != nil {
+		removed = append(removed, entryRel)
+		if err := v.removeMetadata(entryRel, e.IsDir()); err != nil {
 			return err
 		}
-		_ = v.removeNoteComments(trashRel + "/" + e.Name())
-		_ = v.removeAgentEditTree(trashRel + "/" + e.Name())
+		_ = v.removeNoteComments(entryRel)
+		_ = v.removeAgentEditTree(entryRel)
 	}
 	return nil
 }
@@ -971,6 +1013,11 @@ func (v *Vault) RenameFolder(folder NoteFolder, oldSubpath, newSubpath string) (
 		return "", err
 	}
 	v.invalidateLayout()
+	if folder == FolderTrash {
+		v.updateTrashOrigins(func(o TrashOrigins) TrashOrigins {
+			return moveTrashedUnder(o, v.relPosix(oldAbs), v.relPosix(newAbs))
+		})
+	}
 	// The Tasks folder lists name on-disk paths, so they follow the folder: a
 	// renamed Task folder left behind would empty Tasks (#962). So does the
 	// template folder (ZenNotes/zennotes#1024), and its icon and color.
@@ -997,6 +1044,9 @@ func (v *Vault) DeleteFolder(folder NoteFolder, subpath string) error {
 	}
 	if err := os.RemoveAll(abs); err != nil {
 		return err
+	}
+	if folder == FolderTrash {
+		v.updateTrashOrigins(func(o TrashOrigins) TrashOrigins { return ForgetTrashedUnder(o, v.relPosix(abs)) })
 	}
 	if err := v.removeMetadata(v.relPosix(abs), true); err != nil {
 		return err

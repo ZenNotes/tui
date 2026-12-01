@@ -959,7 +959,25 @@ func (sb *scopedBackend) UnarchiveNote(ctx context.Context, rel string) (vault.N
 	return restored, sb.exitRefusal(ctx, err)
 }
 
+// RestoreFromTrash puts a note back where it was trashed from. On a vault on
+// this machine that can be the Archive or the Quick Notes
+// (.zennotes/trash-origins.json): going back there is the lifecycle move
+// archive_note makes, checked the same way. Anywhere else the note comes back
+// to the notes area, checked as unarchive_note is.
 func (sb *scopedBackend) RestoreFromTrash(ctx context.Context, rel string) (vault.NoteMeta, error) {
+	if local, ok := sb.inner.(*backend.Local); ok {
+		meta, err := sb.noteFor(ctx, rel, AccessWrite)
+		if err != nil {
+			return vault.NoteMeta{}, err
+		}
+		if target := local.Vault().TrashRestoreFolder(meta.Path); target != vault.FolderInbox {
+			if err := sb.exitOpen(ctx, meta, target); err != nil {
+				return vault.NoteMeta{}, err
+			}
+			restored, err := sb.inner.RestoreFromTrash(ctx, meta.Path)
+			return restored, sb.exitRefusal(ctx, err)
+		}
+	}
 	meta, err := sb.restoreTarget(ctx, rel)
 	if err != nil {
 		return vault.NoteMeta{}, err
