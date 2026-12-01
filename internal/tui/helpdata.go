@@ -86,6 +86,7 @@ func helpLines(a *App, filter string) []string {
 		"i a I A o O\tEnter insert mode; o continues a list or checkbox",
 		"u Ctrl+R .\tUndo, redo, repeat",
 		"\"a … \"+ … \"_\tNamed, clipboard and black-hole registers",
+		"Space y Space P\tCopy the selection — the line when nothing is selected — to the system clipboard; paste the clipboard after the cursor",
 		"qa … q @a @@\tRecord and replay macros",
 		"ma 'a `a ''\tMarks",
 		"Ctrl+A Ctrl+X\tIncrement or decrement the number under the cursor",

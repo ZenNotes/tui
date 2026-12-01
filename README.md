@@ -562,6 +562,13 @@ linewise and blockwise selections, and delete history work across notes too.
 Closing the source note does not discard its yank. Each note keeps its own
 cursor and undo history; system-clipboard integration remains a separate preference.
 
+The system clipboard also has global leader bindings: `Space y` copies the
+selection — the line under the cursor when nothing is selected — and
+`Space P` pastes the clipboard after the cursor. They work with either
+engine; the `"` `*` register behind them can be typed directly as `"*y` and
+`"*p` too, and `[keymaps]` can rebind them (`vim.leaderClipboardYank`,
+`vim.leaderClipboardPaste`).
+
 Vim mode follows `[vim] enabled` in `config.toml`. With it off, the editor
 is a plain editor. Use arrows and Enter in lists, F2 for context actions,
 and Ctrl+G for the command palette. Ctrl+Z undoes plain-editor changes.

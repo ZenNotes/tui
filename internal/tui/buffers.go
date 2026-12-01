@@ -99,7 +99,26 @@ func (a *App) openBuffer(path string) (*noteBuffer, error) {
 	return buf, nil
 }
 
+// defaultReadClipboard/defaultWriteClipboard are the App seam the engine
+// hooks read; tests replace the App fields instead.
+func defaultReadClipboard() (string, bool) {
+	text, err := clipboard.ReadAll()
+	if err != nil {
+		return "", false
+	}
+	return text, true
+}
+
+func defaultWriteClipboard(text string) bool { return clipboard.WriteAll(text) == nil }
+
 func (a *App) editorHooks(buf *noteBuffer) vim.Hooks {
+	read, write := a.readClipboard, a.writeClipboard
+	if read == nil {
+		read = defaultReadClipboard
+	}
+	if write == nil {
+		write = defaultWriteClipboard
+	}
 	return vim.Hooks{
 		DisplayRowBounds: func(p vim.Pos) (int, int) {
 			line := buf.ed.LineRunes(p.Line)
@@ -116,17 +135,9 @@ func (a *App) editorHooks(buf *noteBuffer) vim.Hooks {
 		ExCommand: func(cmd vim.ExCommand) (bool, error) {
 			return a.runEx(buf, cmd)
 		},
-		ExComplete: func(text string) (string, []string) { return a.completeEx(text) },
-		ReadClipboard: func() (string, bool) {
-			text, err := clipboard.ReadAll()
-			if err != nil {
-				return "", false
-			}
-			return text, true
-		},
-		WriteClipboard: func(text string) bool {
-			return clipboard.WriteAll(text) == nil
-		},
+		ExComplete:     func(text string) (string, []string) { return a.completeEx(text) },
+		ReadClipboard:  read,
+		WriteClipboard: write,
 		OnJump: func(from vim.Pos) {
 			a.pushJump(buf.path, from)
 		},

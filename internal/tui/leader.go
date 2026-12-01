@@ -72,6 +72,8 @@ func (a *App) leaderTree() *leaderNode {
 	add(root, "vim.leaderMonthlyNote", "Monthly note", func(a *App) { a.openPeriodic(periodic.Monthly, 0) })
 	add(root, "vim.leaderCalendar", "Calendar", func(a *App) { a.toggleSidePanel(&a.calendarOpen, focusCalendar) })
 	add(root, "vim.hintMode", "Hint mode", func(a *App) { a.startHintMode() })
+	add(root, "vim.leaderClipboardYank", "Copy to clipboard", func(a *App) { a.clipboardYank() })
+	add(root, "vim.leaderClipboardPaste", "Paste from clipboard", func(a *App) { a.clipboardPaste() })
 	add(root, "vim.leaderKanban", "Kanban board", func(a *App) { _ = a.openTasksMode("kanban") })
 	root.children = append(root.children,
 		&leaderNode{key: ";", title: "Command palette", run: func(a *App) { a.openCommandPalette() }},
