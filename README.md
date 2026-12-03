@@ -86,6 +86,12 @@ same command; `zn tui` opens the terminal app. Settings shows the installed vers
 offers Repair when needed, and has Check for updates under Settings > CLI. Desktop
 never replaces a Homebrew or manual install.
 
+On Windows, desktop builds that manage the CLI put a real `zn.exe` on your PATH
+from Settings > CLI (there is no shell launcher, so no `.cmd` script either). It
+lives in a folder the app owns, under its user data (`...\ZenNotes\cli\bin\`),
+next to a `zn.desktop.json` file that tells `zn` it belongs to the app. Delete
+neither by hand; Settings > CLI installs, repairs and updates them.
+
 Desktop-managed commands follow the desktop workspace even when the TUI remembers
 a different one. Standalone installations keep their own default. Use
 `--workspace-source app|terminal` or `ZENNOTES_WORKSPACE_SOURCE` to select the source
@@ -499,7 +505,7 @@ The updater detects the owner of the executable being run:
 | --- | --- |
 | Homebrew | Runs `brew upgrade zn`; Homebrew selects its packaged version. Explicit version pinning is rejected. |
 | Go-installed module | Runs `go install github.com/ZenNotes/tui/cmd/zn@v<version>` into the existing executable directory. |
-| Desktop-managed | ZenNotes desktop 2.60.0 and later updates it: a daily check installs newer releases with a valid signed manifest. `zn update` refuses and points to Settings > CLI > Check for updates; `--check` still reports. |
+| Desktop-managed | ZenNotes desktop 2.60.0 and later updates it: a daily check installs newer releases with a valid signed manifest. `zn update` refuses and points to Settings > CLI > Check for updates; `--check` still reports. On Windows this is the `zn.exe` with a `zn.desktop.json` beside it. |
 | Standalone macOS/Linux release | Verifies and extracts the release, probes version/protocol, retains `zn.previous`, then atomically replaces `zn`. |
 | Windows standalone / other package managers | Provides the release or owner-specific update instruction. |
 
@@ -1014,7 +1020,9 @@ Map sections such as `keymaps`, `saved_filters`, `kanban_column_titles`, and
 The TUI defaults to terminal-source mode unless `--workspace-source app` is
 explicitly passed. CLI commands use `--workspace-source`, then
 `ZENNOTES_WORKSPACE_SOURCE`, then their default. Desktop's launcher sets the
-environment source to `app`. The desktop runtime `zennotes.config.json` is
+environment source to `app`; on Windows, where desktop places `zn.exe` without a
+launcher, the `zn.desktop.json` beside it does the same
+([Desktop integration](docs/desktop-integration.md#windows-the-zndesktopjson-sidecar)). The desktop runtime `zennotes.config.json` is
 read-only to the CLI; terminal profiles and credentials have their own files.
 
 `ZENNOTES_CONFIG_DIR` relocates every config file, which is what tests and
@@ -1028,10 +1036,10 @@ automation use.
 | `ZENNOTES_SERVER` | Default server selector; precedes `ZENNOTES_VAULT` |
 | `ZENNOTES_REMOTE_TOKEN` | Remote API token for scripts; explicit `--token` wins |
 | `ZENNOTES_REMOTE_HEADERS` | Extra headers for a server behind an access gateway such as Cloudflare Access, one `Name: value` per line |
-| `ZENNOTES_WORKSPACE_SOURCE` | CLI source: `app` or `terminal` |
+| `ZENNOTES_WORKSPACE_SOURCE` | CLI source: `app` or `terminal`. A desktop-managed `zn` defaults it to `app` |
 | `ZENNOTES_CONFIG_DIR` | Override configuration, workspace, and credential locations; also isolates managed instances |
 | `XDG_CONFIG_HOME` | Base directory for portable configuration when no explicit override is set |
-| `ZENNOTES_APP_PATH` | Desktop application location for `zn open` |
+| `ZENNOTES_APP_PATH` | Desktop application location for `zn open`. A desktop-managed `zn` defaults it to the app that installed it |
 | `VISUAL`, `EDITOR` | External editor for notes and configuration |
 | `NO_COLOR` | Disable ANSI colors |
 | `GH_TOKEN` | Authenticate official release metadata requests in the updaters |

@@ -11,8 +11,12 @@ import (
 	"os"
 
 	"github.com/ZenNotes/tui/internal/cli"
+	"github.com/ZenNotes/tui/internal/desktopcopy"
 )
 
 func main() {
+	// A copy ZenNotes desktop placed (zn.desktop.json beside it) gets the
+	// environment desktop's launcher sets elsewhere, before anything reads it.
+	desktopcopy.ApplyEnv()
 	os.Exit(cli.Main(os.Args[1:]))
 }

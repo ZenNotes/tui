@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"crypto/ed25519"
@@ -44,27 +45,65 @@ func tarGz(t *testing.T, path string, members map[string]string) {
 	}
 }
 
+// zipFile writes a zip archive the way GoReleaser does for Windows: every
+// member at the top level.
+func zipFile(t *testing.T, path string, members map[string]string) {
+	t.Helper()
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	for _, name := range []string{"LICENSE", "README.md", "zn.exe"} {
+		body, ok := members[name]
+		if !ok {
+			continue
+		}
+		h := &zip.FileHeader{Name: name, Method: zip.Deflate}
+		h.SetMode(0o755)
+		w, err := zw.CreateHeader(h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.Write([]byte(body))
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // fakeDist mirrors a GoReleaser dist directory. Only the archive for the test
 // machine holds a runnable zn, a shell script that prints probe.
 func fakeDist(t *testing.T, probe string) string {
+	t.Helper()
+	return fakeDistFor(t, probe, runtime.GOOS, runtime.GOARCH)
+}
+
+// fakeDistFor puts the runnable script in the archive for goos/goarch, so a
+// test on a Unix machine can probe the Windows zip too: exec does not care
+// that the script is named zn.exe.
+func fakeDistFor(t *testing.T, probe, goos, goarch string) string {
 	t.Helper()
 	dir := t.TempDir()
 	script := "#!/bin/sh\nif [ \"$1\" = --desktop-integration ]; then\n  printf '%s\\n' '" + probe + "'\n  exit 0\nfi\nexit 2\n"
 	var sums strings.Builder
 	for _, target := range targets {
-		name := fmt.Sprintf("zn_%s_%s_%s.tar.gz", testVersion, target.goos, target.goarch)
+		name := target.archive(testVersion)
 		zn := "not runnable on this machine: " + target.key
-		if target.goos == runtime.GOOS && target.goarch == runtime.GOARCH {
+		if target.goos == goos && target.goarch == goarch {
 			zn = script
 		}
-		tarGz(t, filepath.Join(dir, name), map[string]string{"zn": zn, "README.md": "readme", "LICENSE": "license"})
+		if target.goos == "windows" {
+			zipFile(t, filepath.Join(dir, name), map[string]string{"zn.exe": zn, "README.md": "readme", "LICENSE": "license"})
+		} else {
+			tarGz(t, filepath.Join(dir, name), map[string]string{"zn": zn, "README.md": "readme", "LICENSE": "license"})
+		}
 		hash, err := fileSHA256(filepath.Join(dir, name))
 		if err != nil {
 			t.Fatal(err)
 		}
 		fmt.Fprintf(&sums, "%s  %s\n", hash, name)
 	}
-	fmt.Fprintf(&sums, "%s  zn_%s_windows_amd64.zip\n", strings.Repeat("ab", 32), testVersion)
 	if err := os.WriteFile(filepath.Join(dir, "checksums.txt"), []byte(sums.String()), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -128,11 +167,20 @@ func TestBuildWritesSignedManifest(t *testing.T) {
 		t.Fatalf("artifacts: %+v", m.Release.Artifacts)
 	}
 	for _, target := range targets {
-		name := fmt.Sprintf("zn_%s_%s_%s.tar.gz", testVersion, target.goos, target.goarch)
+		name := target.archive(testVersion)
 		hash, _ := fileSHA256(filepath.Join(dist, name))
 		want := Artifact{URL: "https://github.com/ZenNotes/tui/releases/download/v0.6.2/" + name, SHA256: hash}
 		if got := m.Release.Artifacts[target.key]; got != want {
 			t.Errorf("%s: got %+v, want %+v", target.key, got, want)
+		}
+	}
+	// The Windows keys and URLs ZenNotes desktop looks up, spelled out.
+	for key, url := range map[string]string{
+		"win32-x64":   "https://github.com/ZenNotes/tui/releases/download/v0.6.2/zn_0.6.2_windows_amd64.zip",
+		"win32-arm64": "https://github.com/ZenNotes/tui/releases/download/v0.6.2/zn_0.6.2_windows_arm64.zip",
+	} {
+		if got := m.Release.Artifacts[key].URL; got != url {
+			t.Errorf("%s: url %q, want %q", key, got, url)
 		}
 	}
 	if again, _ := encodeJSON(m); !bytes.Equal(again, data) {
@@ -206,8 +254,8 @@ func TestBuildIgnoresTheUnversionedArchives(t *testing.T) {
 	}
 	extra := string(sums)
 	for _, target := range targets {
-		versioned := fmt.Sprintf("zn_%s_%s_%s.tar.gz", testVersion, target.goos, target.goarch)
-		unversioned := fmt.Sprintf("zn_%s_%s.tar.gz", target.goos, target.goarch)
+		versioned := target.archive(testVersion)
+		unversioned := strings.Replace(versioned, "_"+testVersion, "", 1)
 		data, err := os.ReadFile(filepath.Join(dist, versioned))
 		if err != nil {
 			t.Fatal(err)
@@ -221,7 +269,6 @@ func TestBuildIgnoresTheUnversionedArchives(t *testing.T) {
 		}
 		extra += fmt.Sprintf("%s  %s\n", hash, unversioned)
 	}
-	extra += fmt.Sprintf("%s  zn_windows_amd64.zip\n", strings.Repeat("ab", 32))
 	if err := os.WriteFile(filepath.Join(dist, "checksums.txt"), []byte(extra), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +283,7 @@ func TestBuildIgnoresTheUnversionedArchives(t *testing.T) {
 	if !bytes.Equal(before, after) {
 		t.Fatalf("the unversioned archives changed the manifest:\n%s\nwas:\n%s", after, before)
 	}
-	if strings.Contains(string(after), "/zn_linux_") || strings.Contains(string(after), "/zn_darwin_") {
+	if strings.Contains(string(after), "/zn_linux_") || strings.Contains(string(after), "/zn_darwin_") || strings.Contains(string(after), "/zn_windows_") {
 		t.Fatalf("the manifest names an unversioned archive:\n%s", after)
 	}
 }
@@ -298,9 +345,29 @@ func TestBuildRejectsMissingArchive(t *testing.T) {
 
 func TestBuildRejectsHostWithoutArchive(t *testing.T) {
 	dist := fakeDist(t, goodProbe)
-	err := build(buildConfig{Dist: dist, Tag: "v0.6.2", Commit: testCommit, Out: filepath.Join(dist, "m.json"), KeyID: defaultKeyID, GOOS: "windows", GOARCH: "amd64"}, &bytes.Buffer{}, &bytes.Buffer{})
-	if err == nil || !strings.Contains(err.Error(), "windows/amd64") {
+	err := build(buildConfig{Dist: dist, Tag: "v0.6.2", Commit: testCommit, Out: filepath.Join(dist, "m.json"), KeyID: defaultKeyID, GOOS: "freebsd", GOARCH: "amd64"}, &bytes.Buffer{}, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "freebsd/amd64") {
 		t.Fatalf("probe host without an archive: %v", err)
+	}
+}
+
+// A manifest built on Windows probes zn.exe from the zip. The fake zn.exe is a
+// shell script, so this runs on any Unix machine by claiming to be Windows.
+func TestBuildProbesTheWindowsZip(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake zn.exe is a shell script")
+	}
+	for _, arch := range []string{"amd64", "arm64"} {
+		dist := fakeDistFor(t, goodProbe, "windows", arch)
+		out := filepath.Join(dist, "m.json")
+		var stdout bytes.Buffer
+		err := build(buildConfig{Dist: dist, Tag: "v0.6.2", Commit: testCommit, Out: out, Sig: filepath.Join(dist, "m.json.sig"), KeyEnv: testKeyEnv, KeyID: defaultKeyID, GOOS: "windows", GOARCH: arch}, &stdout, &bytes.Buffer{})
+		if err != nil {
+			t.Fatalf("windows/%s: %v", arch, err)
+		}
+		if !strings.Contains(stdout.String(), "protocol 1") {
+			t.Fatalf("windows/%s: %s", arch, stdout.String())
+		}
 	}
 }
 
@@ -398,6 +465,50 @@ func TestExtractZnReadsOnlyTheTopLevelEntry(t *testing.T) {
 	}
 }
 
+func TestExtractZnExeReadsOnlyTheTopLevelEntry(t *testing.T) {
+	dir := t.TempDir()
+	write := func(names ...string) string {
+		var b bytes.Buffer
+		zw := zip.NewWriter(&b)
+		for _, name := range names {
+			w, _ := zw.Create(name)
+			w.Write([]byte("hi"))
+		}
+		zw.Close()
+		path := filepath.Join(dir, "a.zip")
+		os.WriteFile(path, b.Bytes(), 0o644)
+		return path
+	}
+	out := filepath.Join(dir, "zn.exe")
+	if err := extractZnExe(write("../zn.exe", "bin/zn.exe", "zn", "README.md"), out); err == nil || !strings.Contains(err.Error(), "does not contain") {
+		t.Fatalf("archive without a top-level zn.exe accepted: %v", err)
+	}
+	if err := extractZnExe(write("zn.exe", "zn.exe"), out); err == nil || !strings.Contains(err.Error(), "exactly one") {
+		t.Fatalf("archive with two zn.exe entries accepted: %v", err)
+	}
+	if err := extractZnExe(write("zn.exe/"), out); err == nil {
+		t.Fatal("a zn.exe directory accepted")
+	}
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	h := &zip.FileHeader{Name: "zn.exe"}
+	h.SetMode(os.ModeSymlink | 0o777)
+	w, _ := zw.CreateHeader(h)
+	w.Write([]byte("/etc/passwd"))
+	zw.Close()
+	link := filepath.Join(dir, "link.zip")
+	os.WriteFile(link, b.Bytes(), 0o644)
+	if err := extractZnExe(link, out); err == nil || !strings.Contains(err.Error(), "exactly one regular") {
+		t.Fatalf("a zn.exe symlink accepted: %v", err)
+	}
+	if err := extractZnExe(write("README.md", "zn.exe"), out); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(out); string(got) != "hi" {
+		t.Fatalf("extracted %q", got)
+	}
+}
+
 // The expected bytes are apps/desktop/terminal-release.json from the desktop
 // repo at its v0.6.1 pin, which JSON.stringify(value, null, 2) + "\n" wrote.
 func TestManifestMatchesDesktopPinBytes(t *testing.T) {
@@ -436,9 +547,11 @@ func TestManifestMatchesDesktopPinBytes(t *testing.T) {
 		"linux-x64":    "9b082f58c2db052f44ede345539491f07578745971c847471e5cf1b1786ed256",
 	}
 	m := Manifest{SchemaVersion: 1, Release: Release{Repository: repository, Protocol: 1, Version: "0.6.1", Commit: "4c4038e7a0ff204868729f64c3e372e54fb50307", Artifacts: map[string]Artifact{}}}
+	// The pin predates the win32 keys, so only the first four targets.
+	pinned := targets[:4]
 	// Insert in reverse to show the output order does not depend on it.
-	for i := len(targets) - 1; i >= 0; i-- {
-		target := targets[i]
+	for i := len(pinned) - 1; i >= 0; i-- {
+		target := pinned[i]
 		m.Release.Artifacts[target.key] = Artifact{
 			URL:    fmt.Sprintf("https://github.com/ZenNotes/tui/releases/download/v0.6.1/zn_0.6.1_%s_%s.tar.gz", target.goos, target.goarch),
 			SHA256: hashes[target.key],
@@ -450,5 +563,26 @@ func TestManifestMatchesDesktopPinBytes(t *testing.T) {
 	}
 	if string(got) != want {
 		t.Fatalf("manifest bytes differ from the desktop pin:\n%s", got)
+	}
+}
+
+// With the win32 keys the artifacts still come out in sorted order, the order
+// JSON.stringify keeps for a pin written from a sorted object.
+func TestManifestOrdersTheWindowsKeys(t *testing.T) {
+	m := Manifest{SchemaVersion: 1, Release: Release{Repository: repository, Protocol: 1, Version: "0.6.2", Commit: strings.ToLower(testCommit), Artifacts: map[string]Artifact{}}}
+	for i := len(targets) - 1; i >= 0; i-- {
+		m.Release.Artifacts[targets[i].key] = Artifact{URL: "u", SHA256: "s"}
+	}
+	got, err := encodeJSON(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := -1
+	for _, key := range []string{"darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "win32-arm64", "win32-x64"} {
+		at := strings.Index(string(got), `"`+key+`"`)
+		if at <= last {
+			t.Fatalf("%s out of order:\n%s", key, got)
+		}
+		last = at
 	}
 }

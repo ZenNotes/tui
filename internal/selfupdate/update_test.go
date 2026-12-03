@@ -2,9 +2,11 @@ package selfupdate
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"testing"
@@ -34,6 +36,51 @@ func TestInstallationOwnerDetection(t *testing.T) {
 	desktop := Detect("/Applications/ZenNotes.app/Contents/Resources/zn-cli/zn", nil)
 	if desktop.Owner != "desktop" || !strings.Contains(desktop.Instruction, "Settings > CLI > Check for updates") {
 		t.Fatalf("desktop instruction: %+v", desktop)
+	}
+}
+
+// Desktop on Windows stages under %APPDATA%\ZenNotes\cli\terminal\versions\
+// too, and the check has to read backslashes whichever OS runs it.
+func TestDesktopPathsWithBackslashes(t *testing.T) {
+	for _, path := range []string{
+		`C:\Users\alice\AppData\Roaming\ZenNotes\cli\terminal\versions\0.21.0-x\zn.exe`,
+		`\\?\C:\Users\alice\AppData\Roaming\ZenNotes\cli\terminal\versions\0.21.0\zn.exe`,
+	} {
+		got := Detect(path, nil)
+		if got.Owner != "desktop" || !strings.Contains(got.Instruction, "Settings > CLI > Check for updates") {
+			t.Errorf("%s: %+v", path, got)
+		}
+	}
+	if got := Detect(`C:\Users\alice\bin\zn.exe`, nil); got.Owner != "standalone" {
+		t.Errorf("a hand-installed zn.exe: %+v", got)
+	}
+}
+
+// The zn.exe desktop places on PATH on Windows sits in a folder that says
+// nothing about desktop (...\ZenNotes\cli\bin\); zn.desktop.json beside it
+// is what marks it, and it outranks every path rule.
+func TestSidecarMarksADesktopCopy(t *testing.T) {
+	app := "/Applications/ZenNotes.app"
+	if runtime.GOOS == "windows" {
+		app = `C:\Program Files\ZenNotes\ZenNotes.exe`
+	}
+	dir := filepath.Join(t.TempDir(), "usr", "bin")
+	os.MkdirAll(dir, 0o755)
+	exe := filepath.Join(dir, "zn.exe")
+	os.WriteFile(exe, []byte("binary"), 0o755)
+	if got := Detect(exe, nil); got.Owner == "desktop" {
+		t.Fatalf("no sidecar yet: %+v", got)
+	}
+	sidecar, _ := json.Marshal(map[string]any{"schemaVersion": 1, "appPath": app})
+	os.WriteFile(filepath.Join(dir, "zn.desktop.json"), sidecar, 0o644)
+	got := Detect(exe, &debug.BuildInfo{Main: debug.Module{Path: "github.com/ZenNotes/tui", Version: "v0.5.0"}})
+	if got.Owner != "desktop" || !strings.Contains(got.Instruction, "Settings > CLI > Check for updates") {
+		t.Fatalf("sidecar ignored: %+v", got)
+	}
+	// A malformed sidecar is ignored, not trusted.
+	os.WriteFile(filepath.Join(dir, "zn.desktop.json"), []byte(`{"schemaVersion":1}`), 0o644)
+	if got := Detect(exe, nil); got.Owner == "desktop" {
+		t.Fatalf("malformed sidecar trusted: %+v", got)
 	}
 }
 
