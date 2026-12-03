@@ -21,7 +21,7 @@ type noteBuffer struct {
 	// codeHL caches the syntax highlighting of fenced code per version.
 	codeHL      *codeHighlights
 	path        string
-	ed          *vim.Editor
+	ed          modalEditor
 	meta        vault.NoteMeta
 	savedText   string
 	diskChanged bool
@@ -82,7 +82,7 @@ func (a *App) openBuffer(path string) (*noteBuffer, error) {
 	if a.deferReads {
 		meta, _ := a.noteMeta(path)
 		buf := &noteBuffer{path: path, meta: meta, loading: true, seeded: true}
-		buf.ed = vim.NewWithRegisters("", a.editorOptions(), a.editorHooks(buf), &a.registers)
+		buf.ed = a.newModalEditor("", a.editorHooks(buf), &a.registers)
 		buf.ed.MarkSaved()
 		a.buffers[path] = buf
 		a.queue(a.readBufferCmd(buf))
@@ -93,13 +93,32 @@ func (a *App) openBuffer(path string) (*noteBuffer, error) {
 		return nil, err
 	}
 	buf := &noteBuffer{path: path, meta: content.NoteMeta, savedText: content.Body}
-	buf.ed = vim.NewWithRegisters(content.Body, a.editorOptions(), a.editorHooks(buf), &a.registers)
+	buf.ed = a.newModalEditor(content.Body, a.editorHooks(buf), &a.registers)
 	buf.ed.MarkSaved()
 	a.buffers[path] = buf
 	return buf, nil
 }
 
+// defaultReadClipboard/defaultWriteClipboard are the App seam the engine
+// hooks read; tests replace the App fields instead.
+func defaultReadClipboard() (string, bool) {
+	text, err := clipboard.ReadAll()
+	if err != nil {
+		return "", false
+	}
+	return text, true
+}
+
+func defaultWriteClipboard(text string) bool { return clipboard.WriteAll(text) == nil }
+
 func (a *App) editorHooks(buf *noteBuffer) vim.Hooks {
+	read, write := a.readClipboard, a.writeClipboard
+	if read == nil {
+		read = defaultReadClipboard
+	}
+	if write == nil {
+		write = defaultWriteClipboard
+	}
 	return vim.Hooks{
 		DisplayRowBounds: func(p vim.Pos) (int, int) {
 			line := buf.ed.LineRunes(p.Line)
@@ -116,17 +135,9 @@ func (a *App) editorHooks(buf *noteBuffer) vim.Hooks {
 		ExCommand: func(cmd vim.ExCommand) (bool, error) {
 			return a.runEx(buf, cmd)
 		},
-		ExComplete: func(text string) (string, []string) { return a.completeEx(text) },
-		ReadClipboard: func() (string, bool) {
-			text, err := clipboard.ReadAll()
-			if err != nil {
-				return "", false
-			}
-			return text, true
-		},
-		WriteClipboard: func(text string) bool {
-			return clipboard.WriteAll(text) == nil
-		},
+		ExComplete:     func(text string) (string, []string) { return a.completeEx(text) },
+		ReadClipboard:  read,
+		WriteClipboard: write,
 		OnJump: func(from vim.Pos) {
 			a.pushJump(buf.path, from)
 		},

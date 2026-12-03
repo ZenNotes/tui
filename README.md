@@ -570,6 +570,7 @@ and preview, `Alt+.` for zen) work where the terminal sends Option as Alt
 The editor is a full Vim: counts, registers, marks, macros, dot-repeat,
 undo and redo, text objects, visual, visual line and visual block, search,
 `:s` `:g` `:sort` `:norm` with ranges, `gq`, and heading motions `]]` `[[`.
+Prefer Helix? `[vim] motions = "helix"` switches to a select-then-act engine with its own `[keys]` bindings; see [`docs/helix.md`](docs/helix.md).
 Markdown on top: `Ctrl+L` toggles the checkbox on the line, `gd` follows a
 link, `gx` opens a URL, `gy` copies a link, `zc zo zM zR` fold headings,
 Enter continues lists, Tab indents list items, `[[` opens the note picker
@@ -581,6 +582,13 @@ navigation method), then paste with `p` / `P`. Named registers such as `"a`,
 linewise and blockwise selections, and delete history work across notes too.
 Closing the source note does not discard its yank. Each note keeps its own
 cursor and undo history; system-clipboard integration remains a separate preference.
+
+The system clipboard also has global leader bindings: `Space y` copies the
+selection — the line under the cursor when nothing is selected — and
+`Space P` pastes the clipboard after the cursor. They work with either
+engine; the `"` `*` register behind them can be typed directly as `"*y` and
+`"*p` too, and `[keymaps]` can rebind them (`vim.leaderClipboardYank`,
+`vim.leaderClipboardPaste`).
 
 Vim mode follows `[vim] enabled` in `config.toml`. With it off, the editor
 is a plain editor. Use arrows and Enter in lists, F2 for context actions,
@@ -1279,6 +1287,7 @@ cmd/zn                   entry point
 internal/cli             argument parsing, every zn command, help text
 internal/tui             the terminal app (Bubble Tea)
 internal/vim             the Vim engine, host-agnostic
+internal/helix           the Helix engine, host-agnostic (docs/helix.md)
 internal/vault           vault semantics: layout, parsing, tasks, comments, edits, templates
 internal/backend         local and remote backends behind one interface
 internal/remote          HTTP client for the ZenNotes server

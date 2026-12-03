@@ -74,6 +74,8 @@ var Catalog = []Entry{
 	{"vim.leaderMonthlyNote", "vim", "m", "Leader: this month's note"},
 	{"vim.leaderCalendar", "vim", "c", "Leader: toggle calendar"},
 	{"vim.hintMode", "vim", "h", "Leader: hint mode"},
+	{"vim.leaderClipboardYank", "vim", "y", "Leader: copy the selection (or the line) to the clipboard"},
+	{"vim.leaderClipboardPaste", "vim", "P", "Leader: paste the clipboard after the cursor"},
 	{"vim.panePrefix", "vim", "Ctrl+W", "Pane command prefix"},
 	{"vim.paneFocusLeft", "vim", "h", "Pane: focus left"},
 	{"vim.paneFocusDown", "vim", "j", "Pane: focus down"},
@@ -131,7 +133,7 @@ func NewResolver(overrides map[string]string) *Resolver {
 	for _, e := range Catalog {
 		r.byID[e.ID] = e
 	}
-	for id, binding := range overrides {
+	for id, binding := range canonicalOverrides(overrides) {
 		if _, known := r.byID[id]; known {
 			r.overrides[id] = strings.TrimSpace(binding)
 		}

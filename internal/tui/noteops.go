@@ -492,6 +492,59 @@ func (a *App) copyActiveNote() {
 	a.notify("Copied note as Markdown")
 }
 
+// clipboardBuffer is the note editor the clipboard leader actions work on.
+func (a *App) clipboardBuffer(action string) (*noteBuffer, bool) {
+	t := a.activeTab()
+	buf := a.activeBuffer()
+	if buf == nil || t == nil || t.view != nil || t.mode == modePreview || a.focus != focusPane {
+		a.notify(action + " needs the note editor")
+		return nil, false
+	}
+	if buf.loading {
+		a.notify("The note is still loading")
+		return nil, false
+	}
+	return buf, true
+}
+
+// clipboardYank copies the editor's selection to the system clipboard
+// through the engines' `*` register, so linewise, blockwise and character
+// selections come out as `"*y` would type them. With nothing selected it
+// copies the line under the cursor, whichever engine runs.
+func (a *App) clipboardYank() {
+	buf, ok := a.clipboardBuffer("Copy")
+	if !ok {
+		return
+	}
+	if _, _, _, selected := buf.ed.VisualRange(); selected {
+		buf.ed.Feed(`"*y`)
+		a.notify("Copied selection to clipboard")
+		return
+	}
+	line := buf.ed.Line(buf.ed.Cursor().Line)
+	write := a.writeClipboard
+	if write == nil {
+		write = defaultWriteClipboard
+	}
+	if !write(line + "\n") {
+		a.notifyError("Clipboard unavailable")
+		return
+	}
+	a.notify("Copied line to clipboard")
+}
+
+// clipboardPaste puts the system clipboard after the cursor, the way `"*p`
+// does: linewise text lands on its own lines below the cursor line,
+// characterwise text right behind the cursor.
+func (a *App) clipboardPaste() {
+	buf, ok := a.clipboardBuffer("Paste")
+	if !ok {
+		return
+	}
+	buf.ed.Feed(`"*p`)
+	a.notify("Pasted from clipboard")
+}
+
 func (a *App) copyActiveLink() {
 	p := a.activePath()
 	if p == "" {

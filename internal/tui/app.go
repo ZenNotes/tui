@@ -186,6 +186,11 @@ type App struct {
 	sessionArmed      bool
 	pollArmed         bool
 	managedServerBusy bool
+
+	// readClipboard/writeClipboard back the engines' clipboard hooks (the
+	// `*` register); tests swap them to observe clipboard traffic.
+	readClipboard  func() (string, bool)
+	writeClipboard func(string) bool
 }
 
 type jumpEntry struct {
@@ -246,24 +251,26 @@ func newApp(ctx context.Context, opts Options, prefs config.Prefs, systemDark bo
 		opts.WorkspaceSource = "terminal"
 	}
 	a := &App{
-		ctx:          ctx,
-		opts:         opts,
-		backend:      opts.Backend,
-		rawPref:      prefs,
-		prefsLoaded:  true,
-		epoch:        new(int),
-		prefs:        prefsView{Prefs: prefs, TabsOff: !prefs.TabsEnabled},
-		keymap:       keymaps.NewResolver(prefs.KeymapOverrides),
-		systemDark:   systemDark,
-		mouseEnabled: prefs.TerminalMouse,
-		buffers:      map[string]*noteBuffer{},
-		noteModes:    map[string]paneMode{},
-		newNotes:     map[string]bool{},
-		panes:        newPaneTree(),
-		sidebarOpen:  true,
-		sidebarWidth: 32,
-		ignoredPaths: map[string]time.Time{},
-		jumpIdx:      -1,
+		ctx:            ctx,
+		opts:           opts,
+		backend:        opts.Backend,
+		rawPref:        prefs,
+		prefsLoaded:    true,
+		epoch:          new(int),
+		prefs:          prefsView{Prefs: prefs, TabsOff: !prefs.TabsEnabled},
+		keymap:         keymaps.NewResolver(prefs.KeymapOverrides),
+		systemDark:     systemDark,
+		mouseEnabled:   prefs.TerminalMouse,
+		readClipboard:  defaultReadClipboard,
+		writeClipboard: defaultWriteClipboard,
+		buffers:        map[string]*noteBuffer{},
+		noteModes:      map[string]paneMode{},
+		newNotes:       map[string]bool{},
+		panes:          newPaneTree(),
+		sidebarOpen:    true,
+		sidebarWidth:   32,
+		ignoredPaths:   map[string]time.Time{},
+		jumpIdx:        -1,
 	}
 	sel, selErr := themeSelection(prefs)
 	if err := a.setTheme(sel); err != nil || selErr != nil {
@@ -938,7 +945,7 @@ func (a *App) renderStatusBar() string {
 	modeStyle := t.StatusMode
 	if buf := a.activeBuffer(); buf != nil && a.focus == focusPane {
 		if a.prefs.VimMode {
-			mode = buf.ed.Mode().Label()
+			mode = modeLabel(buf.ed)
 		} else {
 			mode = "EDIT"
 		}
