@@ -611,3 +611,41 @@ func TestStdioParallelWritesLoseNothing(t *testing.T) {
 		})
 	}
 }
+
+// `zn mcp < requests.jsonl`: a file of requests on stdin, which ends at once,
+// still gets every answer, and the end is a clean exit.
+func TestStdioAnswersARequestsFileOnStdin(t *testing.T) {
+	bin := buildZN(t)
+	for _, start := range e2eBackends(t) {
+		b := start(t)
+		t.Run(b.name, func(t *testing.T) {
+			requests := filepath.Join(t.TempDir(), "requests.jsonl")
+			if err := os.WriteFile(requests, []byte(requestsFile), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			in, err := os.Open(requests)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer in.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, bin, append([]string{"mcp"}, b.args...)...)
+			cmd.Env = append(os.Environ(), "ZENNOTES_CONFIG_DIR="+t.TempDir())
+			cmd.Stdin = in
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("zn mcp: %v\n%s", err, stderr.String())
+			}
+			got := answers(t, string(out))
+			if len(got) != 3 || got["1"] == nil || got["2"] == nil || got[`"three"`] == nil {
+				t.Fatalf("want answers to 1, 2 and \"three\", got:\n%s", out)
+			}
+			if !strings.Contains(string(got[`"three"`]), "Projects/Plan.md") {
+				t.Fatalf("list_notes: %s", got[`"three"`])
+			}
+		})
+	}
+}
