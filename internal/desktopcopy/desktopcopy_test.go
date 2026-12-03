@@ -81,6 +81,9 @@ func TestReadIgnoresAMalformedSidecar(t *testing.T) {
 		"newline":        `{"schemaVersion":1,"appPath":` + strings.TrimSuffix(app, `"`) + `\n"}`,
 		"nul":            `{"schemaVersion":1,"appPath":` + strings.TrimSuffix(app, `"`) + `\u0000"}`,
 		"trailing junk":  `{"schemaVersion":1,"appPath":` + app + `} {}`,
+		"null":           `null`,
+		"other case":     `{"SchemaVersion":1,"AppPath":` + app + `}`,
+		"later variant":  `{"schemaVersion":2,"SchemaVersion":1,"appPath":` + app + `}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			if s, ok := Read(install(t, []byte(body))); ok {
@@ -98,6 +101,20 @@ func TestReadAcceptsASidecarWithoutAppPath(t *testing.T) {
 		if !ok || s.AppPath != "" {
 			t.Fatalf("%s: got %+v %v", body, s, ok)
 		}
+	}
+}
+
+// Keys match exactly, as desktop's JSON.parse reads them: another spelling of
+// appPath neither replaces the real one nor stands in for it.
+func TestReadMatchesKeysExactly(t *testing.T) {
+	app := hostAppPath()
+	other := string(mustJSON(t, filepath.Join(filepath.Dir(app), "Other.exe")))
+	body := `{"schemaVersion":1,"appPath":` + string(mustJSON(t, app)) + `,"AppPath":` + other + `,"APPPATH":` + other + `}`
+	if s, ok := Read(install(t, []byte(body))); !ok || s.AppPath != app {
+		t.Fatalf("got %+v %v", s, ok)
+	}
+	if s, ok := Read(install(t, []byte(`{"schemaVersion":1,"AppPath":`+other+`}`))); !ok || s.AppPath != "" {
+		t.Fatalf("AppPath read as appPath: %+v %v", s, ok)
 	}
 }
 

@@ -99,13 +99,27 @@ When `zn` starts, it resolves `os.Executable()` through any symlinks and looks f
 
 The file is valid when it is a regular file (not a symlink, directory or device)
 of at most 16 KiB, holding a JSON object whose `schemaVersion` is the integer `1`.
-`appPath` is optional: development builds of desktop write `{"schemaVersion":1}`
-alone, which still marks the copy as the app's, and `zn open` then finds the app
-the usual way. When present, `appPath` must be a non-empty absolute path for the
-platform with no NUL or line break (`null` counts as absent). A UTF-8 byte order mark and fields `zn` does not know are allowed.
-Anything else is ignored without a message, so a damaged file makes `zn` behave as
-a standalone install rather than fail. A future change that older `zn` must not
-misread needs a new `schemaVersion`; adding fields does not.
+Keys match exactly, as `JSON.parse` reads them: `SchemaVersion` or `APPPATH` is
+just an unknown field. `appPath` is optional: development builds of desktop
+write `{"schemaVersion":1}` alone, which still marks the copy as the app's, and
+`zn open` then finds the app the usual way. When present, `appPath` must be a
+non-empty absolute path for the platform with no NUL or line break (`null`
+counts as absent). A UTF-8 byte order mark and fields `zn` does not know are
+allowed.
+
+The file must also come from someone who could already replace `zn` itself,
+since its `appPath` is what `zn open` runs. On Windows its owner is the user
+running `zn`, the owner of `zn.exe`, the Administrators group (the owner of what
+an elevated process creates) or SYSTEM; a file system that records no owner,
+such as FAT, passes. On macOS and Linux its owner is the user running `zn`, the
+executable's owner or root, and it is not writable by group or others. Desktop
+writes both files itself, so its copy always qualifies; a file another user
+planted beside a `zn` they cannot replace (in `/tmp`, or under `C:\ProgramData`,
+where every user may add files) does not.
+
+Anything else is ignored without a message, so a damaged or untrusted file makes
+`zn` behave as a standalone install rather than fail. A future change that older
+`zn` must not misread needs a new `schemaVersion`; adding fields does not.
 
 The check is the same on every platform, so it does nothing on macOS or Linux
 unless a file of that name sits beside the executable.

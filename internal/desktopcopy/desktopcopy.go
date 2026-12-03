@@ -37,9 +37,10 @@ type Sidecar struct {
 }
 
 // Read returns the sidecar beside executable. Any problem (no file, not a
-// regular file, too large, not JSON, an unknown schemaVersion, an appPath
-// that is present but not an absolute path) reports false: a malformed sidecar is ignored, never an
-// error, so it cannot stop zn from running.
+// regular file, too large, written by someone else, not JSON, an unknown
+// schemaVersion, an appPath that is present but not an absolute path) reports
+// false: a malformed or untrusted sidecar is ignored, never an error, so it
+// cannot stop zn from running.
 func Read(executable string) (Sidecar, bool) {
 	path := filepath.Join(filepath.Dir(executable), FileName)
 	// Lstat so a FIFO or device named like the sidecar is never opened, and a
@@ -53,6 +54,12 @@ func Read(executable string) (Sidecar, bool) {
 		return Sidecar{}, false
 	}
 	defer f.Close()
+	// The file read is the file checked, even if the name changed hands
+	// between the two calls.
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(info, opened) || !trusted(f, opened, executable) {
+		return Sidecar{}, false
+	}
 	raw, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
 	if err != nil || len(raw) > maxBytes {
 		return Sidecar{}, false
@@ -63,23 +70,30 @@ func Read(executable string) (Sidecar, bool) {
 func parse(raw []byte) (Sidecar, bool) {
 	// Tolerate a UTF-8 byte order mark, which some Windows tools write.
 	raw = bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))
-	var v struct {
-		// Raw so "1" or 1.0 is refused rather than coerced.
-		SchemaVersion json.RawMessage `json:"schemaVersion"`
-		AppPath       *string         `json:"appPath"`
-	}
-	if err := json.Unmarshal(raw, &v); err != nil {
+	// A map, not a struct: encoding/json matches struct fields without regard
+	// to case, so "SchemaVersion" or "APPPATH" would count, and of two
+	// spellings the later would win. Desktop reads the exact names, and so
+	// does this.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
 		return Sidecar{}, false
 	}
-	if string(v.SchemaVersion) != "1" {
+	// Raw so "1" or 1.0 is refused rather than coerced.
+	if string(fields["schemaVersion"]) != "1" {
 		return Sidecar{}, false
+	}
+	var appPath *string
+	if rawApp, ok := fields["appPath"]; ok {
+		if err := json.Unmarshal(rawApp, &appPath); err != nil {
+			return Sidecar{}, false
+		}
 	}
 	// No appPath (or null) still marks the copy as the app's; zn open then
 	// finds the app the usual way.
-	if v.AppPath == nil {
+	if appPath == nil {
 		return Sidecar{}, true
 	}
-	app := *v.AppPath
+	app := *appPath
 	if app == "" || strings.ContainsAny(app, "\x00\r\n") || !filepath.IsAbs(app) {
 		return Sidecar{}, false
 	}
