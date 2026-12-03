@@ -77,8 +77,13 @@ func TestSidecarMarksADesktopCopy(t *testing.T) {
 	if got.Owner != "desktop" || !strings.Contains(got.Instruction, "Settings > CLI > Check for updates") {
 		t.Fatalf("sidecar ignored: %+v", got)
 	}
-	// A malformed sidecar is ignored, not trusted.
+	// A development build of desktop writes no appPath; that still counts.
 	os.WriteFile(filepath.Join(dir, "zn.desktop.json"), []byte(`{"schemaVersion":1}`), 0o644)
+	if got := Detect(exe, nil); got.Owner != "desktop" {
+		t.Fatalf("sidecar without appPath ignored: %+v", got)
+	}
+	// A malformed sidecar is ignored, not trusted.
+	os.WriteFile(filepath.Join(dir, "zn.desktop.json"), []byte(`{"schemaVersion":1,"appPath":"relative.exe"}`), 0o644)
 	if got := Detect(exe, nil); got.Owner == "desktop" {
 		t.Fatalf("malformed sidecar trusted: %+v", got)
 	}

@@ -75,8 +75,6 @@ func TestReadIgnoresAMalformedSidecar(t *testing.T) {
 		"version 2":      `{"schemaVersion":2,"appPath":` + app + `}`,
 		"quoted version": `{"schemaVersion":"1","appPath":` + app + `}`,
 		"float version":  `{"schemaVersion":1.0,"appPath":` + app + `}`,
-		"no appPath":     `{"schemaVersion":1}`,
-		"null appPath":   `{"schemaVersion":1,"appPath":null}`,
 		"number appPath": `{"schemaVersion":1,"appPath":7}`,
 		"empty appPath":  `{"schemaVersion":1,"appPath":""}`,
 		"relative":       `{"schemaVersion":1,"appPath":"ZenNotes.exe"}`,
@@ -89,6 +87,17 @@ func TestReadIgnoresAMalformedSidecar(t *testing.T) {
 				t.Fatalf("accepted %q as %+v", body, s)
 			}
 		})
+	}
+}
+
+// Development builds of desktop write {"schemaVersion":1} with no appPath.
+// That still marks the copy as the app's; there is just no app path to give.
+func TestReadAcceptsASidecarWithoutAppPath(t *testing.T) {
+	for _, body := range []string{`{"schemaVersion":1}`, `{"schemaVersion":1,"appPath":null}`} {
+		s, ok := Read(install(t, []byte(body)))
+		if !ok || s.AppPath != "" {
+			t.Fatalf("%s: got %+v %v", body, s, ok)
+		}
 	}
 }
 
@@ -153,6 +162,17 @@ func TestApplyEnvOnlyFillsUnsetVariables(t *testing.T) {
 	}
 	if got := os.Getenv("ZENNOTES_APP_PATH"); got != s.AppPath {
 		t.Fatalf("ZENNOTES_APP_PATH = %q", got)
+	}
+
+	// Without an app path only the workspace source is set.
+	os.Unsetenv("ZENNOTES_WORKSPACE_SOURCE")
+	os.Unsetenv("ZENNOTES_APP_PATH")
+	applyEnv(Sidecar{})
+	if got := os.Getenv("ZENNOTES_WORKSPACE_SOURCE"); got != "app" {
+		t.Fatalf("ZENNOTES_WORKSPACE_SOURCE = %q", got)
+	}
+	if _, set := os.LookupEnv("ZENNOTES_APP_PATH"); set {
+		t.Fatal("ZENNOTES_APP_PATH set from a sidecar without appPath")
 	}
 
 	t.Setenv("ZENNOTES_WORKSPACE_SOURCE", "terminal")

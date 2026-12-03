@@ -8,8 +8,9 @@
 //
 //	zn.desktop.json   {"schemaVersion":1,"appPath":"C:\\...\\ZenNotes.exe"}
 //
-// which tells this copy of zn that it belongs to the app. The check is the
-// same on every platform, so desktop may use it anywhere.
+// which tells this copy of zn that it belongs to the app. Development builds
+// of desktop leave appPath out; schemaVersion 1 alone is enough. The check is
+// the same on every platform, so desktop may use it anywhere.
 package desktopcopy
 
 import (
@@ -30,13 +31,14 @@ const maxBytes = 16 << 10
 
 // Sidecar is the parsed zn.desktop.json.
 type Sidecar struct {
-	// AppPath is the absolute path to the ZenNotes desktop executable.
+	// AppPath is the absolute path to the ZenNotes desktop executable, or ""
+	// when the sidecar has none (development builds of desktop omit it).
 	AppPath string
 }
 
 // Read returns the sidecar beside executable. Any problem (no file, not a
-// regular file, too large, not JSON, an unknown schemaVersion, a missing or
-// relative appPath) reports false: a malformed sidecar is ignored, never an
+// regular file, too large, not JSON, an unknown schemaVersion, an appPath
+// that is present but not an absolute path) reports false: a malformed sidecar is ignored, never an
 // error, so it cannot stop zn from running.
 func Read(executable string) (Sidecar, bool) {
 	path := filepath.Join(filepath.Dir(executable), FileName)
@@ -69,8 +71,13 @@ func parse(raw []byte) (Sidecar, bool) {
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return Sidecar{}, false
 	}
-	if string(v.SchemaVersion) != "1" || v.AppPath == nil {
+	if string(v.SchemaVersion) != "1" {
 		return Sidecar{}, false
+	}
+	// No appPath (or null) still marks the copy as the app's; zn open then
+	// finds the app the usual way.
+	if v.AppPath == nil {
+		return Sidecar{}, true
 	}
 	app := *v.AppPath
 	if app == "" || strings.ContainsAny(app, "\x00\r\n") || !filepath.IsAbs(app) {
@@ -94,8 +101,8 @@ func Running() (Sidecar, bool) {
 }
 
 // ApplyEnv gives a desktop-managed copy the environment desktop's launcher
-// gives it elsewhere: ZENNOTES_WORKSPACE_SOURCE=app and ZENNOTES_APP_PATH,
-// each only when it is unset or empty, as the launcher's
+// gives it elsewhere: ZENNOTES_WORKSPACE_SOURCE=app and, when the sidecar
+// names the app, ZENNOTES_APP_PATH, each only when it is unset or empty, as the launcher's
 // `${VAR:=value}` does. It reports whether a sidecar was found.
 func ApplyEnv() bool {
 	s, ok := Running()
@@ -110,7 +117,7 @@ func applyEnv(s Sidecar) {
 	if os.Getenv("ZENNOTES_WORKSPACE_SOURCE") == "" {
 		os.Setenv("ZENNOTES_WORKSPACE_SOURCE", "app")
 	}
-	if os.Getenv("ZENNOTES_APP_PATH") == "" {
+	if s.AppPath != "" && os.Getenv("ZENNOTES_APP_PATH") == "" {
 		os.Setenv("ZENNOTES_APP_PATH", s.AppPath)
 	}
 }
