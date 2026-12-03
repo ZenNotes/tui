@@ -77,9 +77,10 @@ func agentForClient(name string) string {
 	return strings.Join(words, " ")
 }
 
-// reviewAgentEditsEnabled reads Settings → MCP → "Review agent edits" from the
-// portable config the app writes (`[mcp] review_agent_edits`). On when the
-// file or the key is missing, matching the app's default.
+// reviewAgentEditsEnabled reads Settings → Connectors → "Review agent edits"
+// (Settings → MCP before desktop 2.96) from the portable config the app writes
+// (`[mcp] review_agent_edits`). On when the file or the key is missing,
+// matching the app's default.
 func reviewAgentEditsEnabled() bool {
 	raw, err := os.ReadFile(config.ConfigTomlPath())
 	if err != nil {

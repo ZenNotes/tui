@@ -9,8 +9,8 @@ import (
 
 // ResolveInstructions is the effective system instruction: the user's
 // override from `<userData>/zennotes.mcp-instructions.md` (written by
-// Settings → MCP in the desktop app) when present, the compiled default
-// otherwise.
+// Settings → Connectors in the desktop app, Settings → MCP before 2.96) when
+// present, the compiled default otherwise.
 func ResolveInstructions() string {
 	raw, err := os.ReadFile(config.MCPInstructionsPath())
 	if err == nil && strings.TrimSpace(string(raw)) != "" {
@@ -21,7 +21,10 @@ func ResolveInstructions() string {
 
 // DefaultInstructions is a verbatim copy of the desktop MCP server's
 // instructions (apps/desktop/src/mcp/instructions.ts), so an agent behaves
-// the same whichever binary is serving the vault.
+// the same whichever binary is serving the vault. The shared fixture
+// testdata/mcp-instructions.md holds the two together
+// (instructions_contract_test.go): change the words in the desktop first,
+// then bring this to the fixture it writes.
 const DefaultInstructions = "You are connected to a user's ZenNotes vault: plain .md files on\n" +
 	"disk, rendered live with KaTeX, TikZ, function-plot, JSXGraph,\n" +
 	"Mermaid, and D2. Treat the vault like a shared filesystem. Prompts will be\n" +

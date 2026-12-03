@@ -27,9 +27,29 @@ builds:
       - -s -w -X github.com/ZenNotes/tui/internal/cli.Version={{.Version}}
 
 archives:
+  # The versioned names are what every updater asks for by exact name: zn's own
+  # (internal/releases), terminal-release.json (scripts/releasemanifest, which
+  # ZenNotes desktop checks against the same pattern), the Homebrew formula
+  # (packaging/homebrew/update_formula.py) and the website's download buttons
+  # (zn_<anything>_<os>_<arch>). Do not rename them.
   - id: zn
     formats: [tar.gz]
     name_template: "zn_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - README.md
+      - LICENSE
+  # The same archives again under names without the version, so that
+  # releases/latest/download/zn_linux_amd64.tar.gz is an address that does not
+  # change from one release to the next (README, "Download a release").
+  # checksums.txt lists both sets. Nothing may sit between `zn_` and the OS:
+  # a name such as zn_latest_linux_amd64.tar.gz would also match the website's
+  # zn_<anything>_<os>_<arch> and could be served in place of the versioned one.
+  - id: zn-unversioned
+    formats: [tar.gz]
+    name_template: "zn_{{ .Os }}_{{ .Arch }}"
     format_overrides:
       - goos: windows
         formats: [zip]
@@ -60,4 +80,5 @@ release:
     With Homebrew on macOS or Linux, run `brew install zennotes/tap/zn`, then `zn tui`.
 
     Download the archive for your platform, unpack it, and put `zn` on your PATH.
+    Each archive is listed twice, with and without the version in its name, and `checksums.txt` covers both.
     With Go installed, `go install github.com/ZenNotes/tui/cmd/zn@latest` builds the same thing.

@@ -362,3 +362,37 @@ func TestBulkFolderMovePreservesHierarchyAndFailedMarks(t *testing.T) {
 		t.Fatalf("failed selection lost: %v", a.markedNotes)
 	}
 }
+
+// :delete and :del are Vim's line delete, here as in the desktop app, and no
+// longer names of Move note to trash: the help listed :delete as the way to
+// trash a note, which it never did. :trashnote does.
+func TestDeleteIsVimsLineDeleteAndTrashnoteTrashes(t *testing.T) {
+	a, root := newFeatureTestApp(t)
+	a.openNote("note.md", true)
+	for _, r := range ":delete" {
+		a.handleKey(vim.R(r))
+	}
+	a.handleKey(vim.KeyEnter)
+	if got := a.buffers["note.md"].ed.Text(); got != "\nOriginal\n" {
+		t.Fatalf("buffer after :delete = %q, want the first line gone", got)
+	}
+	if _, err := os.Stat(filepath.Join(root, "trash", "note.md")); err == nil {
+		t.Fatal(":delete trashed the note")
+	}
+	for _, name := range []string{"delete", "del"} {
+		if handled, _ := a.runEx(nil, vim.ExCommand{Name: name}); handled {
+			t.Fatalf(":%s is still an app command", name)
+		}
+	}
+
+	a.handleKey(vim.KeyEsc)
+	a.handleKey(vim.R('u'))
+	for _, r := range ":trashnote" {
+		a.handleKey(vim.R(r))
+	}
+	a.handleKey(vim.KeyEnter)
+	a.handleKey(vim.R('y'))
+	if _, err := os.Stat(filepath.Join(root, "trash", "note.md")); err != nil {
+		t.Fatal(":trashnote did not trash the note:", err)
+	}
+}

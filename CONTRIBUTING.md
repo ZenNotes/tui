@@ -46,7 +46,10 @@ files must not be replaced as a side effect of ordinary test commands.
 ## Releases and signing
 
 A `v*` tag push runs [the release workflow](.github/workflows/release.yml).
-GoReleaser publishes the archives and `checksums.txt`; then
+GoReleaser publishes the archives and `checksums.txt`. Every archive is there
+twice, as `zn_<version>_<os>_<arch>` and as `zn_<os>_<arch>`: updaters ask for
+the versioned name, and the other gives `releases/latest/download/` an address
+that stays the same from release to release. Then
 `go run ./scripts/releasemanifest build` writes `terminal-release.json`, signs it
 into `terminal-release.json.sig`, verifies the pair against
 `packaging/release-signing/zn-release-1.pub` and uploads both to the release.

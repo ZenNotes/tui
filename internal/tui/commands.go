@@ -246,7 +246,10 @@ func (a *App) commandTable() []command {
 			}
 			return a.saveAs(buf, cmd.Args)
 		}},
-		{names: []string{"delete", "del", "trashnote"}, title: "Move note to trash", palette: true, run: func(a *App, buf *noteBuffer, _ vim.ExCommand) error {
+		// Not :delete or :del: those are Vim's line delete, here as in the
+		// desktop app, and the editor runs its own :delete before this table.
+		// Listed here they only made the help promise a trash they never did.
+		{names: []string{"trashnote"}, title: "Move note to trash", palette: true, run: func(a *App, buf *noteBuffer, _ vim.ExCommand) error {
 			a.trashActiveNote()
 			return nil
 		}},

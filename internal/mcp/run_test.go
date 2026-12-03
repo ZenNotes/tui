@@ -199,8 +199,10 @@ func TestRunNamesTheZnConnectCommandOnA401(t *testing.T) {
 		t.Fatalf("401 hint: %s", text)
 	}
 	// The desktop app can hand its token over itself (ZenNotes/zennotes#830).
-	if !strings.Contains(text, "Let assistants use it under Settings > MCP > Server token") {
-		t.Fatalf("401 hint does not name the desktop's Server token setting: %s", text)
+	// Desktop 2.96 renamed the Settings page from MCP to Connectors, so the hint
+	// names the page both ways: a user on either app has to find it.
+	if !strings.Contains(text, "Let assistants use it under Settings > Connectors > Server token (Settings > MCP before 2.96)") {
+		t.Fatalf("401 hint does not name the desktop's Server token setting under both of its names: %s", text)
 	}
 }
 

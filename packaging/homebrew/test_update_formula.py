@@ -44,6 +44,20 @@ class UpdateFormulaTests(unittest.TestCase):
             with self.subTest(release=release), self.assertRaises(ValueError):
                 render_formula(self.formula, "1.2.3", release)
 
+    def test_ignores_archives_without_a_version_in_their_name(self):
+        # A release lists every archive a second time under a name without the
+        # version (.goreleaser.yaml, zn-unversioned). The formula stays pinned
+        # to the versioned ones, whatever those copies say.
+        release = copy.deepcopy(self.release)
+        release["assets"] = [
+            {"name": f"zn_{target}.tar.gz", "digest": "sha256:" + "f" * 64}
+            for target in ("darwin_arm64", "darwin_amd64", "linux_arm64", "linux_amd64")
+        ] + release["assets"]
+        self.assertEqual(
+            render_formula(self.formula, "1.2.3", release),
+            render_formula(self.formula, "1.2.3", self.release),
+        )
+
     def test_rejects_formula_without_all_platforms(self):
         formula = self.formula.replace("linux_amd64.tar.gz", "linux_386.tar.gz")
         with self.assertRaises(ValueError):
