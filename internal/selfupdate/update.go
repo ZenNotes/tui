@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ZenNotes/tui/internal/desktopcopy"
 	"github.com/ZenNotes/tui/internal/releases"
 )
 
@@ -24,14 +25,25 @@ type Installation struct {
 	Instruction string `json:"instruction"`
 }
 
+const desktopInstruction = "ZenNotes keeps this CLI up to date: it checks for new releases daily and installs them. To check now, open ZenNotes and choose Settings > CLI > Check for updates."
+
+// Detect says who owns the installation at executable. Desktop owns the copies
+// it stages under its userData (cli/terminal/versions/), the one inside a
+// macOS app bundle, and any copy with a zn.desktop.json beside it (how desktop
+// marks the zn.exe it places on Windows, see internal/desktopcopy).
 func Detect(executable string, info *debug.BuildInfo) Installation {
 	i := Installation{Executable: executable, Owner: "standalone", Instruction: "zn update"}
-	path := filepath.ToSlash(executable)
+	// Backslashes too, not only the host separator, so a Windows path reads the
+	// same whichever machine runs the check.
+	path := strings.ReplaceAll(filepath.ToSlash(executable), `\`, "/")
+	_, sidecar := desktopcopy.Read(executable)
 	switch {
+	case sidecar:
+		i.Owner, i.Instruction = "desktop", desktopInstruction
 	case strings.Contains(path, "/Cellar/zn/") || strings.Contains(path, "/Cellar/zennotes/"):
 		i.Owner, i.Instruction = "homebrew", "brew upgrade zn"
 	case strings.Contains(path, "/cli/terminal/versions/") || strings.Contains(path, ".app/Contents/"):
-		i.Owner, i.Instruction = "desktop", "ZenNotes keeps this CLI up to date: it checks for new releases daily and installs them. To check now, open ZenNotes and choose Settings > CLI > Check for updates."
+		i.Owner, i.Instruction = "desktop", desktopInstruction
 	case strings.HasPrefix(path, "/nix/store/") || strings.HasPrefix(path, "/snap/") || strings.HasPrefix(path, "/usr/bin/"):
 		i.Owner, i.Instruction = "package-manager", "Update zn with the package manager that installed it."
 	case goInstalled(info):

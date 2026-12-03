@@ -18,10 +18,27 @@ https://github.com/ZenNotes/tui/releases/latest/download/terminal-release.json.s
 `terminal-release.json` has the same schema as the desktop's bundled pin
 (`apps/desktop/terminal-release.json` in the desktop repository): the repository,
 the integration protocol, the version, the source commit, and a URL and SHA-256
-for each of `darwin-arm64`, `darwin-x64`, `linux-arm64` and `linux-x64`. It is
-2-space indented JSON ending in one newline, byte for byte what
-`JSON.stringify(value, null, 2) + "\n"` writes, so a desktop release can adopt a
-verified manifest as its new pin unchanged.
+for each platform, keyed by the desktop's `${process.platform}-${process.arch}`:
+
+| Key | Archive |
+| --- | --- |
+| `darwin-arm64` | `zn_<version>_darwin_arm64.tar.gz` |
+| `darwin-x64` | `zn_<version>_darwin_amd64.tar.gz` |
+| `linux-arm64` | `zn_<version>_linux_arm64.tar.gz` |
+| `linux-x64` | `zn_<version>_linux_amd64.tar.gz` |
+| `win32-arm64` | `zn_<version>_windows_arm64.zip` |
+| `win32-x64` | `zn_<version>_windows_amd64.zip` |
+
+Each URL is `https://github.com/ZenNotes/tui/releases/download/v<version>/<archive>`,
+the versioned GoReleaser archive, never the unversioned copy. A tar.gz holds the
+executable as its top-level `zn` entry, a zip as its top-level `zn.exe` entry.
+The `win32-*` keys arrived later than the others. Desktop reads only the key for
+the machine it runs on, so builds from before them accept the manifest unchanged
+and never look at the Windows entries.
+
+It is 2-space indented JSON ending in one newline, with the artifact keys in
+sorted order, byte for byte what `JSON.stringify(value, null, 2) + "\n"` writes,
+so a desktop release can adopt a verified manifest as its new pin unchanged.
 
 The release workflow writes both files with `scripts/releasemanifest` after
 GoReleaser. It checks every archive against `checksums.txt` and takes `protocol`
@@ -57,9 +74,60 @@ speaks it before relying on the new CLI. Rotating the signing key works the same
 way: the new public key must reach users in a desktop release before any CLI
 release is signed with it.
 
+## Windows: the zn.desktop.json sidecar
+
+On macOS and Linux desktop runs its `zn` through a shell launcher that exports
+`ZENNOTES_WORKSPACE_SOURCE=app` and `ZENNOTES_APP_PATH`. Windows has no launcher:
+desktop copies the release's `zn.exe` into a folder it owns, under its user data
+(`...\ZenNotes\cli\bin\zn.exe`), puts that folder on the user's PATH, and writes
+`zn.desktop.json` beside the executable:
+
+```json
+{"schemaVersion":1,"appPath":"C:\\Users\\alice\\AppData\\Local\\Programs\\ZenNotes\\ZenNotes.exe"}
+```
+
+When `zn` starts, it resolves `os.Executable()` through any symlinks and looks for
+`zn.desktop.json` in that directory, and nowhere else. If it is there and valid:
+
+- `ZENNOTES_WORKSPACE_SOURCE` defaults to `app` and, when the file has an
+  `appPath`, `ZENNOTES_APP_PATH` to it, each only when it is unset or empty, as
+  the launcher's `${VAR:=value}` does. A value the user set wins.
+- `zn update` treats the installation as desktop-managed: it refuses and points
+  to Settings > CLI > Check for updates, as it does for the copies under
+  `cli/terminal/versions/` (matched with either slash). `zn update --check` still
+  reports the latest release.
+
+The file is valid when it is a regular file (not a symlink, directory or device)
+of at most 16 KiB, holding a JSON object whose `schemaVersion` is the integer `1`.
+Keys match exactly, as `JSON.parse` reads them: `SchemaVersion` or `APPPATH` is
+just an unknown field. `appPath` is optional: development builds of desktop
+write `{"schemaVersion":1}` alone, which still marks the copy as the app's, and
+`zn open` then finds the app the usual way. When present, `appPath` must be a
+non-empty absolute path for the platform with no NUL or line break (`null`
+counts as absent). A UTF-8 byte order mark and fields `zn` does not know are
+allowed.
+
+The file must also come from someone who could already replace `zn` itself,
+since its `appPath` is what `zn open` runs. On Windows its owner is the user
+running `zn`, the owner of `zn.exe`, the Administrators group (the owner of what
+an elevated process creates) or SYSTEM; a file system that records no owner,
+such as FAT, passes. On macOS and Linux its owner is the user running `zn`, the
+executable's owner or root, and it is not writable by group or others. Desktop
+writes both files itself, so its copy always qualifies; a file another user
+planted beside a `zn` they cannot replace (in `/tmp`, or under `C:\ProgramData`,
+where every user may add files) does not.
+
+Anything else is ignored without a message, so a damaged or untrusted file makes
+`zn` behave as a standalone install rather than fail. A future change that older
+`zn` must not misread needs a new `schemaVersion`; adding fields does not.
+
+The check is the same on every platform, so it does nothing on macOS or Linux
+unless a file of that name sits beside the executable.
+
 ## Workspace selection
 
-Desktop-managed commands set `ZENNOTES_WORKSPACE_SOURCE=app`. They use desktop
+Desktop-managed commands set `ZENNOTES_WORKSPACE_SOURCE=app` (through the launcher
+on macOS and Linux, the sidecar on Windows). They use desktop
 vault/profile names, credentials and current selection. A terminal workspace with
 the same name cannot redirect an existing desktop script or MCP client.
 

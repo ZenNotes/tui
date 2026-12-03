@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/tar"
+	"archive/zip"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -31,12 +32,32 @@ var (
 )
 
 // The keys are the desktop's `${process.platform}-${process.arch}` names. Desktop
-// only ships on these four, so a release that lacks one of them is incomplete.
-var targets = []struct{ key, goos, goarch string }{
+// ships on all six, so a release that lacks one of them is incomplete.
+//
+// The win32 keys came later than the other four. Desktop reads only the key
+// for the machine it runs on (parseReleaseManifest in
+// apps/desktop/src/main/cli-update-core.ts and validateTerminalRelease in
+// tooling/scripts/terminal-artifact.mjs, ZenNotes/zennotes), so builds that
+// predate them never look at those entries and accept the manifest as before.
+var targets = []target{
 	{"darwin-arm64", "darwin", "arm64"},
 	{"darwin-x64", "darwin", "amd64"},
 	{"linux-arm64", "linux", "arm64"},
 	{"linux-x64", "linux", "amd64"},
+	{"win32-arm64", "windows", "arm64"},
+	{"win32-x64", "windows", "amd64"},
+}
+
+type target struct{ key, goos, goarch string }
+
+// archive is GoReleaser's versioned archive name (.goreleaser.yaml, id zn):
+// a zip holding zn.exe on Windows, a tar.gz holding zn everywhere else.
+func (t target) archive(version string) string {
+	ext := "tar.gz"
+	if t.goos == "windows" {
+		ext = "zip"
+	}
+	return fmt.Sprintf("zn_%s_%s_%s.%s", version, t.goos, t.goarch, ext)
 }
 
 // Manifest is the schema of the desktop repo's apps/desktop/terminal-release.json,
@@ -100,7 +121,7 @@ func build(c buildConfig, stdout, stderr io.Writer) error {
 	}}
 	host := ""
 	for _, t := range targets {
-		name := fmt.Sprintf("zn_%s_%s_%s.tar.gz", version, t.goos, t.goarch)
+		name := t.archive(version)
 		want, ok := sums[name]
 		if !ok {
 			return fmt.Errorf("checksums.txt does not list %s", name)
@@ -124,7 +145,7 @@ func build(c buildConfig, stdout, stderr io.Writer) error {
 		}
 	}
 	if host == "" {
-		return fmt.Errorf("no release archive runs on this machine (%s/%s); build the manifest on darwin or linux, amd64 or arm64", c.GOOS, c.GOARCH)
+		return fmt.Errorf("no release archive runs on this machine (%s/%s); build the manifest on darwin, linux or windows, amd64 or arm64", c.GOOS, c.GOARCH)
 	}
 	protocol, err := probeArchive(host, version)
 	if err != nil {
@@ -226,8 +247,15 @@ func probeArchive(archive, version string) (int, error) {
 		return 0, err
 	}
 	defer os.RemoveAll(dir)
-	binary := filepath.Join(dir, "zn")
-	if err := extractZn(archive, binary); err != nil {
+	var binary string
+	if strings.HasSuffix(archive, ".zip") {
+		binary = filepath.Join(dir, "zn.exe")
+		err = extractZnExe(archive, binary)
+	} else {
+		binary = filepath.Join(dir, "zn")
+		err = extractZn(archive, binary)
+	}
+	if err != nil {
 		return 0, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -295,6 +323,36 @@ func extractZn(archive, path string) error {
 		return fmt.Errorf("%s does not contain a zn executable", filepath.Base(archive))
 	}
 	return nil
+}
+
+// extractZnExe is extractZn for the Windows zip archives, whose executable is
+// the top-level zn.exe entry. The release workflow probes the Linux archive, so
+// this runs only when a manifest is built on Windows, and in tests.
+func extractZnExe(archive, path string) error {
+	r, err := zip.OpenReader(archive)
+	if err != nil {
+		return fmt.Errorf("%s: %w", filepath.Base(archive), err)
+	}
+	defer r.Close()
+	var entry *zip.File
+	for _, f := range r.File {
+		if f.Name != "zn.exe" {
+			continue
+		}
+		if entry != nil || !f.Mode().IsRegular() || f.UncompressedSize64 == 0 || f.UncompressedSize64 > maxBinaryBytes {
+			return fmt.Errorf("%s must contain exactly one regular zn.exe file", filepath.Base(archive))
+		}
+		entry = f
+	}
+	if entry == nil {
+		return fmt.Errorf("%s does not contain a zn.exe executable", filepath.Base(archive))
+	}
+	rc, err := entry.Open()
+	if err != nil {
+		return fmt.Errorf("%s: %w", filepath.Base(archive), err)
+	}
+	defer rc.Close()
+	return writeExecutable(path, rc, int64(entry.UncompressedSize64))
 }
 
 func writeExecutable(path string, r io.Reader, size int64) error {
