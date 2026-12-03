@@ -111,9 +111,8 @@ func messages(raw json.RawMessage) []wire {
 	return out
 }
 
-// read takes whole lines of input. It reports false when they end inside a
-// message, which then continues on the next line.
-func (l *callLedger) read(data []byte) bool {
+// read takes whole values of input, with whatever came between them.
+func (l *callLedger) read(data []byte) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	var values []json.RawMessage
 	for {
@@ -122,12 +121,9 @@ func (l *callLedger) read(data []byte) bool {
 		if err == io.EOF {
 			break
 		}
-		if errors.Is(err, io.ErrUnexpectedEOF) {
-			return false
-		}
 		if err != nil {
 			l.update(func() { l.lost = true })
-			return true
+			return
 		}
 		values = append(values, raw)
 	}
@@ -153,7 +149,6 @@ func (l *callLedger) read(data []byte) bool {
 			}
 		}
 	})
-	return true
 }
 
 // wrote takes one message (or batch) the server wrote.
@@ -197,8 +192,13 @@ func (l *callLedger) close() { l.update(func() { l.closed = true }) }
 type drainingReader struct {
 	r     io.ReadCloser
 	calls *callLedger
-	line  []byte // input since the last newline
 	ended bool
+
+	// The value being read, and where the reading is inside it.
+	value    []byte
+	depth    int
+	inString bool
+	escaped  bool
 }
 
 func (d *drainingReader) Read(p []byte) (int, error) {
@@ -220,30 +220,48 @@ func (d *drainingReader) Read(p []byte) (int, error) {
 }
 
 func (d *drainingReader) end() error {
-	if len(bytes.TrimSpace(d.line)) > 0 {
-		// The last message need not end with a newline.
-		d.calls.read(d.line)
-		d.line = nil
+	if len(bytes.TrimSpace(d.value)) > 0 {
+		// Input that ends inside a value, or that was never one, is not JSON
+		// the SDK can read either.
+		d.calls.read(d.value)
+		d.value = nil
 	}
 	d.calls.waitAnswered()
 	return io.EOF
 }
 
-// follow hands the ledger every whole line, before the SDK reads any of it, so
-// no answer can come back before its request is in the ledger.
+// follow hands the ledger every value as soon as its last byte is read, and
+// before the SDK has that byte. The SDK reads a message the moment its closing
+// brace arrives, newline or not, so a request held back until its line ended
+// could be answered before the ledger knew of it, and then wait forever.
 func (d *drainingReader) follow(chunk []byte) {
-	for len(chunk) > 0 {
-		i := bytes.IndexByte(chunk, '\n')
-		if i < 0 {
-			d.line = append(d.line, chunk...)
-			return
-		}
-		d.line = append(d.line, chunk[:i+1]...)
-		chunk = chunk[i+1:]
-		if d.calls.read(d.line) {
-			d.line = nil
+	start := 0
+	for i, c := range chunk {
+		switch {
+		case d.inString:
+			switch {
+			case d.escaped:
+				d.escaped = false
+			case c == '\\':
+				d.escaped = true
+			case c == '"':
+				d.inString = false
+			}
+		case c == '"':
+			d.inString = true
+		case c == '{' || c == '[':
+			d.depth++
+		case c == '}' || c == ']':
+			if d.depth--; d.depth <= 0 {
+				d.depth = 0
+				d.value = append(d.value, chunk[start:i+1]...)
+				start = i + 1
+				d.calls.read(d.value)
+				d.value = nil
+			}
 		}
 	}
+	d.value = append(d.value, chunk[start:]...)
 }
 
 // Close ends the wait too, since the connection is going away.

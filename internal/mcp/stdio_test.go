@@ -43,9 +43,16 @@ func (b *lockedBuffer) String() string {
 // what Run returned and what it wrote.
 func runStdio(t *testing.T, in io.Reader) (error, string) {
 	t.Helper()
+	return runStdioWatching(t, func(*lockedBuffer) io.Reader { return in })
+}
+
+// runStdioWatching is runStdio for input that watches what has been written.
+func runStdioWatching(t *testing.T, input func(out *lockedBuffer) io.Reader) (error, string) {
+	t.Helper()
 	t.Setenv("ZENNOTES_CONFIG_DIR", t.TempDir())
 	root := seedVault(t, "Piped.md")
 	out := &lockedBuffer{}
+	in := input(out)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	err := Run(ctx, Options{
@@ -111,6 +118,64 @@ func TestStdioAnswersEveryRequestBeforeInputEnds(t *testing.T) {
 				t.Fatalf("wrong answers:\n%s", out)
 			}
 		})
+	}
+}
+
+// lateNewlines hands over each line of a requests file without its newline,
+// and the newline only once that request has its answer. A pipe can split a
+// line there, and the SDK reads a message as soon as its closing brace
+// arrives, so the answer can come before the newline does.
+type lateNewlines struct {
+	out    *lockedBuffer
+	chunks []string
+	after  []string // what must have been written before each chunk
+}
+
+func newLateNewlines(out *lockedBuffer) *lateNewlines {
+	l := &lateNewlines{out: out}
+	for _, line := range strings.SplitAfter(requestsFile, "\n") {
+		if line == "" {
+			continue
+		}
+		var m struct {
+			ID json.RawMessage `json:"id"`
+		}
+		_ = json.Unmarshal([]byte(line), &m)
+		answer := ""
+		if m.ID != nil {
+			answer = `"id":` + string(m.ID) + `,`
+		}
+		l.chunks = append(l.chunks, strings.TrimSuffix(line, "\n"), "\n")
+		l.after = append(l.after, "", answer)
+	}
+	return l
+}
+
+func (l *lateNewlines) Read(p []byte) (int, error) {
+	if len(l.chunks) == 0 {
+		return 0, io.EOF
+	}
+	if want := l.after[0]; want != "" {
+		for deadline := time.Now().Add(10 * time.Second); !strings.Contains(l.out.String(), want) && time.Now().Before(deadline); {
+			time.Sleep(time.Millisecond)
+		}
+	}
+	n := copy(p, l.chunks[0])
+	if l.chunks[0] = l.chunks[0][n:]; l.chunks[0] == "" {
+		l.chunks, l.after = l.chunks[1:], l.after[1:]
+	}
+	return n, nil
+}
+
+// An answer written before its request's newline is read still counts: the
+// end of input must not wait for it again.
+func TestStdioAnAnswerBeforeItsNewlineStillCounts(t *testing.T) {
+	err, out := runStdioWatching(t, func(out *lockedBuffer) io.Reader { return newLateNewlines(out) })
+	if err != nil {
+		t.Fatalf("the end of input must be quiet: %v", err)
+	}
+	if got := answers(t, out); len(got) != 3 {
+		t.Fatalf("want 3 answers, got:\n%s", out)
 	}
 }
 
@@ -197,5 +262,29 @@ func TestDrainingReaderCloseEndsTheWait(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Close did not end the wait")
+	}
+}
+
+// A request is in the ledger once its closing brace is read, and not before:
+// braces, brackets and escaped quotes inside strings do not end it.
+func TestDrainingReaderRecordsARequestAtItsClosingBrace(t *testing.T) {
+	request := `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"s":"} \" ] {"}}`
+	l := newCallLedger()
+	d := &drainingReader{calls: l}
+	recorded := func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return l.incoming["n9"]
+	}
+	for i := range len(request) {
+		d.follow([]byte{request[i]})
+		if got, want := recorded(), i == len(request)-1; got != want {
+			t.Fatalf("after %q: recorded = %v, want %v", request[:i+1], got, want)
+		}
+	}
+	d.follow([]byte("\n"))
+	l.wrote([]byte(`{"jsonrpc":"2.0","id":9,"result":{}}` + "\n"))
+	if recorded() {
+		t.Fatal("the answer did not clear the request")
 	}
 }
