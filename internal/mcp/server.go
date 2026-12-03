@@ -1271,7 +1271,7 @@ func Run(ctx context.Context, opts Options) error {
 	server := BuildServer(opts)
 	transport := opts.Transport
 	if transport == nil {
-		transport = &sdk.StdioTransport{}
+		transport = newStdioTransport()
 	}
 	err := server.Run(ctx, transport)
 	if err == nil || errors.Is(err, context.Canceled) || isClientDisconnect(err) {
