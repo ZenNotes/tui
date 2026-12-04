@@ -506,6 +506,10 @@ func (a *App) hrefNoteLocation(from, href string) (folder vault.NoteFolder, sub,
 	if !ok || strings.ContainsAny(rel, `\:*?"<>|#^[]`) {
 		return "", "", "", false
 	}
+	// A link does not make a note in the card folder when the feature is on.
+	if a.isCardFolderPath(rel) {
+		return "", "", "", false
+	}
 	if strings.HasSuffix(strings.ToLower(rel), ".md") {
 		rel = rel[:len(rel)-len(".md")]
 	}

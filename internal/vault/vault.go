@@ -85,7 +85,7 @@ func (v *Vault) relPosix(abs string) string {
 
 // --- layout ---
 
-func countLooseRootContent(root string, paths map[string]string) int {
+func countLooseRootContent(root string, paths map[string]string, reserved func(name string) bool) int {
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return 0
@@ -105,7 +105,7 @@ func countLooseRootContent(root string, paths map[string]string) int {
 		if strings.HasPrefix(name, ".") {
 			continue
 		}
-		if _, skip := hidden[name]; skip {
+		if _, skip := hidden[name]; skip || reserved(name) {
 			continue
 		}
 		if _, skip := custom[strings.ToLower(name)]; skip {
@@ -134,7 +134,7 @@ func (v *Vault) PrimaryNotesLocation() PrimaryNotesLocation {
 	switch {
 	case settings.ExplicitPrimary != "":
 		result = settings.ExplicitPrimary
-	case countLooseRootContent(v.root, paths) >= 1:
+	case countLooseRootContent(v.root, paths, func(name string) bool { return v.isCardTopName(name, paths) }) >= 1:
 		result = PrimaryNotesRoot
 	default:
 		result = PrimaryNotesInbox
@@ -203,7 +203,11 @@ func (v *Vault) FolderDirName(folder NoteFolder) string {
 
 // FolderOf classifies a vault-relative path.
 func (v *Vault) FolderOf(rel string) (NoteFolder, bool) {
-	return FolderForRelativePath(rel, v.Settings().SystemFolderPaths)
+	paths := v.Settings().SystemFolderPaths
+	if v.isCardTopName(strings.SplitN(ToPosix(rel), "/", 2)[0], paths) {
+		return "", false
+	}
+	return FolderForRelativePath(rel, paths)
 }
 
 func (v *Vault) folderOfAbs(abs string) (NoteFolder, bool) {
@@ -294,7 +298,8 @@ type noteFile struct {
 // folders and dot directories skipped, the other buckets' directories skipped
 // at the root when the root is the inbox.
 func (v *Vault) walkNotes(folders []NoteFolder, includeFormDirs bool, visit func(noteFile)) {
-	hidden := hiddenPrimaryRootNames(v.Settings().SystemFolderPaths)
+	paths := v.Settings().SystemFolderPaths
+	hidden := hiddenPrimaryRootNames(paths)
 	for _, folder := range folders {
 		top := v.FolderRoot(folder)
 		isPrimaryRoot := folder == FolderInbox && filepath.Clean(top) == filepath.Clean(v.root)
@@ -315,7 +320,7 @@ func (v *Vault) walkNotes(folders []NoteFolder, includeFormDirs bool, visit func
 						continue
 					}
 					if isPrimaryRoot && dir == top {
-						if _, skip := hidden[name]; skip {
+						if _, skip := hidden[name]; skip || v.isCardTopName(name, paths) {
 							continue
 						}
 					}
@@ -365,7 +370,8 @@ func (v *Vault) ListNotes() ([]NoteMeta, error) {
 }
 
 func (v *Vault) walkFolders(collectFormDirs bool) []FolderEntry {
-	hidden := hiddenPrimaryRootNames(v.Settings().SystemFolderPaths)
+	paths := v.Settings().SystemFolderPaths
+	hidden := hiddenPrimaryRootNames(paths)
 	out := []FolderEntry{}
 	for _, folder := range AllFolders {
 		top := v.FolderRoot(folder)
@@ -382,7 +388,7 @@ func (v *Vault) walkFolders(collectFormDirs bool) []FolderEntry {
 					continue
 				}
 				if isPrimaryRoot && dir == top {
-					if _, skip := hidden[name]; skip {
+					if _, skip := hidden[name]; skip || v.isCardTopName(name, paths) {
 						continue
 					}
 				}

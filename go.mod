@@ -17,6 +17,7 @@ require (
 	github.com/mattn/go-runewidth v0.0.29
 	github.com/modelcontextprotocol/go-sdk v1.7.0
 	github.com/muesli/termenv v0.16.0
+	github.com/open-spaced-repetition/go-fsrs/v4 v4.0.0
 	github.com/yashikota/mermaigo v0.0.0-20260204123623-da6036fcd378
 	github.com/yuin/goldmark v1.7.13
 	golang.org/x/image v0.21.0

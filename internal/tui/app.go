@@ -147,7 +147,9 @@ type App struct {
 	program        *tea.Program
 	leaderSeq      int
 
-	pendingCmds         []tea.Cmd
+	pendingCmds []tea.Cmd
+	// flashcardLastType is the card type of the last card that the popup saved.
+	flashcardLastType   string
 	leaderHintScheduled int
 	commands            []command
 	styleCache          map[styleKey]lipgloss.Style
@@ -348,6 +350,15 @@ func (a *App) shutdown() error {
 // Update is the Bubble Tea message loop.
 func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
+	case flashcardCreatedMsg:
+		m.popup.finishSave(a, m)
+		return a, a.flush()
+	case reviewGradedMsg:
+		m.view.finishGrade(a, m)
+		return a, a.flush()
+	case reviewUndoneMsg:
+		m.view.finishUndo(a, m)
+		return a, a.flush()
 	case versionDetailsMsg:
 		a.finishVersionDetails(m)
 		return a, a.flush()

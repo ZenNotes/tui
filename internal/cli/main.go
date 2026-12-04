@@ -60,6 +60,11 @@ func dispatchTable() map[string]Handler {
 		"base convert":    cmdBaseConvert,
 		"base pages":      cmdBasePages,
 		"capture":         cmdCapture,
+
+		"flashcard enable":  cmdFlashcardEnable,
+		"flashcard disable": cmdFlashcardDisable,
+		"flashcard list":    cmdFlashcardList,
+		"flashcard new":     cmdFlashcardNew,
 	}
 }
 

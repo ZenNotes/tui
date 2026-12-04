@@ -94,6 +94,11 @@ func (a *App) handleKey(k vim.Key) tea.Cmd {
 		a.refreshTagMenu(buf)
 		return a.afterKey()
 	}
+	// The review view reads its own keys before the leader, so Space shows
+	// the back of the card.
+	if rv := a.activeReview(); rv != nil && rv.handleKey(a, k) {
+		return a.afterKey()
+	}
 	if a.chordKey(k, false) {
 		return a.afterKey()
 	}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/ZenNotes/tui/internal/keymaps"
 	"github.com/ZenNotes/tui/internal/vault"
 	"github.com/ZenNotes/tui/internal/vim"
 )
@@ -281,5 +282,38 @@ func TestHelpMathEntryNamesTools(t *testing.T) {
 		if !contains(row, want) {
 			t.Errorf("[terminal] math row does not name %q: %q", want, row)
 		}
+	}
+}
+
+// The flashcards section of the help names the bound keys through keyOf, so a
+// remapped key shows in the help.
+func TestHelpFlashcardsLinesMentionKeys(t *testing.T) {
+	a, _ := fcOnApp(t)
+	section := func() string {
+		in := false
+		out := []string{}
+		for _, l := range helpLines(a, "") {
+			if strings.HasPrefix(l, "## ") {
+				in = l == "## Flashcards"
+				continue
+			}
+			if in {
+				out = append(out, l)
+			}
+		}
+		return strings.Join(out, "\n")
+	}
+	if got := section(); !strings.Contains(got, "n / c / / / s\t") || !strings.Contains(got, "r\t") && !strings.Contains(got, "/ r\t") {
+		t.Errorf("the default keys are not in the help section:\n%s", got)
+	}
+	a.keymap = keymaps.NewResolver(map[string]string{"flashcards.listReview": "v", "flashcards.reviewGood": "g"})
+	got := section()
+	for _, want := range []string{"/ v\tIn the list", "/ g / "} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the help section does not show the remapped key %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "/ r\tIn the list") {
+		t.Errorf("the help section still shows the old key r:\n%s", got)
 	}
 }

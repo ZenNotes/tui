@@ -922,6 +922,14 @@ dismisses, and typing narrows the list. Inside a frontmatter `tags:` value
 the same menu completes bare tags. `Ctrl+X Ctrl+O` opens it on demand, with
 every tag when nothing is typed yet.
 
+### Flashcards
+
+zn can review flashcards with the FSRS schedule. The feature is off by default,
+and a vault that does not use it shows only one row in `:settings`. Card pages
+are notes in `flashcards/` with a `flashcard:` key in their frontmatter, and
+their fields group and filter the cards. [The flashcards guide](docs/flashcards.md)
+tells how to make cards, review them and change the keys.
+
 ### What stays in the desktop app
 
 Workflows, Atlas, sharing, cloud sync, Harper grammar checks and image

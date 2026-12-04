@@ -169,6 +169,9 @@ func (v *Vault) classifyPath(rel string, isDir bool) (NoteFolder, bool) {
 	if !ok {
 		return "", false
 	}
+	if v.isCardTopName(segments[0], paths) {
+		return "", false
+	}
 	if folder == FolderInbox && v.isHiddenTopName(segments[0], paths) {
 		return "", false
 	}
