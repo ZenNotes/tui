@@ -37,10 +37,18 @@ type cursorFile interface {
 // bottom after each frame and skips frames that did not change, so the
 // wrapper appends the wanted cursor to every frame and writes it on its own
 // when only the cursor changed. One mutex serialises every write.
+//
+// It also owns the cursor's color. zn paints its theme's background over the
+// terminal's own, so the terminal's cursor color, chosen for the terminal's
+// background, can vanish on zn's: a light theme in a terminal set up for dark
+// gets a near-white bar on a near-white page. The color is terminal state
+// that outlives a frame, so it is written once per change, not per frame, and
+// handed back to the terminal's default whenever the cursor shape is.
 type cursorOut struct {
 	mu       sync.Mutex
 	dst      cursorFile
 	want     cursorState
+	color    string
 	released bool
 }
 
@@ -106,11 +114,42 @@ func (w *cursorOut) Set(c cursorState) {
 	_, _ = w.dst.Write([]byte(c.sequence()))
 }
 
-// Reset puts the terminal back to its default cursor shape and shows it.
+// SetColor records the cursor color, a "#rrggbb" string, and writes it at
+// once if it changed.
+func (w *cursorOut) SetColor(color string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if color == w.color {
+		return
+	}
+	w.color = color
+	if w.released {
+		return
+	}
+	_, _ = w.dst.Write([]byte(colorSequence(color)))
+}
+
+// colorSequence sets the terminal's cursor color, or hands it back to the
+// terminal's default when color is empty.
+func colorSequence(color string) string {
+	if color == "" {
+		return ansi.ResetCursorColor
+	}
+	return ansi.SetCursorColor(color)
+}
+
+// Reset puts the terminal back to its default cursor shape and color and
+// shows it. OSC 112 returns the color the terminal is configured with, not
+// one a program set before zn started; a run that ends before its first
+// frame never set a color, so it leaves the terminal's untouched.
 func (w *cursorOut) Reset() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	_, _ = w.dst.Write([]byte(ansi.SetCursorStyle(0) + ansi.ShowCursor))
+	seq := ansi.SetCursorStyle(0) + ansi.ShowCursor
+	if w.color != "" {
+		seq += ansi.ResetCursorColor
+	}
+	_, _ = w.dst.Write([]byte(seq))
 }
 
 // Release stops the wrapper from adding cursor sequences, for suspend and
@@ -121,12 +160,17 @@ func (w *cursorOut) Release() {
 	w.released = true
 }
 
-// Hold resumes cursor control and writes the wanted cursor again.
+// Hold resumes cursor control and writes the wanted cursor again, color
+// included: the program that had the terminal may have changed it.
 func (w *cursorOut) Hold() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.released = false
-	_, _ = w.dst.Write([]byte(w.want.sequence()))
+	seq := w.want.sequence()
+	if w.color != "" {
+		seq = colorSequence(w.color) + seq
+	}
+	_, _ = w.dst.Write([]byte(seq))
 }
 
 // terminal is the file the wrapper writes to, for a program that takes the

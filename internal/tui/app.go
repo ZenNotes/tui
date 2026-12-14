@@ -792,6 +792,10 @@ func (a *App) View() string {
 	}
 	a.cursor = a.computeCursor()
 	if a.cursorOut != nil {
+		// The bar and underline are the terminal's own cursor; the theme's
+		// text color is what the drawn normal-mode block shows, and it reads
+		// on the theme's background whatever the terminal was set up for.
+		a.cursorOut.SetColor(string(a.theme.Fg))
 		a.cursorOut.Set(a.cursor)
 	}
 	return termsafe.Clean(a.theme.paint(screen))
