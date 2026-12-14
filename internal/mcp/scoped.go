@@ -1231,8 +1231,50 @@ func (sb *scopedBackend) ToggleTask(ctx context.Context, taskID string, dialect 
 	return sb.inner.ToggleTask(ctx, meta.Path+taskID[hash:], dialect)
 }
 
-// DatabaseOps is never reached through MCP; there is no database tool.
+// DatabaseOps is never reached through the scope: it reads and writes any file of
+// the vault. The database tools go through databases instead.
 func (sb *scopedBackend) DatabaseOps() *database.Ops { return nil }
+
+// databases is what the database tools reach through a scope: the database code
+// of the backend this one wraps, which works on files rather than notes, and the
+// test of which paths (database folders, record pages) the client may see. The
+// tools only ever touch a database whose folder passes that test.
+func (sb *scopedBackend) databases(ctx context.Context, a Access) (*database.Ops, func(string) bool, error) {
+	if err := sb.need(a); err != nil {
+		return nil, nil, err
+	}
+	v, err := sb.load(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return sb.inner.DatabaseOps(), v.visible, nil
+}
+
+// pageWritable says whether the database tools may rewrite a record page: one the
+// client sees in the listings, so never a link to somewhere else.
+func (sb *scopedBackend) pageWritable(ctx context.Context, rel string) bool {
+	v, err := sb.load(ctx)
+	if err != nil {
+		return false
+	}
+	_, ok := v.note(rel)
+	return ok
+}
+
+// trashUnmappedPage moves a deleted record's page to the trash. It is MoveToTrash
+// without the record-page refusal: that keeps a page in step with the row that maps
+// it, and delete_record has just removed the row and the mapping together.
+func (sb *scopedBackend) trashUnmappedPage(ctx context.Context, rel string) (vault.NoteMeta, error) {
+	meta, err := sb.noteFor(ctx, rel, AccessWrite)
+	if err != nil {
+		return vault.NoteMeta{}, err
+	}
+	if err := sb.exitOpen(ctx, meta, vault.FolderTrash); err != nil {
+		return vault.NoteMeta{}, err
+	}
+	trashed, err := sb.inner.MoveToTrash(ctx, meta.Path)
+	return trashed, sb.exitRefusal(ctx, err)
+}
 
 func (sb *scopedBackend) ListComments(ctx context.Context, rel string) ([]vault.NoteComment, error) {
 	meta, err := sb.noteFor(ctx, rel, AccessRead)

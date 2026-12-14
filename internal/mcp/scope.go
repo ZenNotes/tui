@@ -178,6 +178,10 @@ var toolClasses = map[string]toolClass{
 	"backlinks":          classRead,
 	"list_tasks":         classRead,
 	"list_comments":      classRead,
+	"list_databases":     classRead,
+	"describe_database":  classRead,
+	"list_records":       classRead,
+	"read_record":        classRead,
 	"add_comment":        classComment,
 	"reply_to_comment":   classComment,
 	"resolve_comment":    classComment,
@@ -208,6 +212,9 @@ var toolClasses = map[string]toolClass{
 	"rename_folder":      classWrite,
 	"delete_folder":      classWrite,
 	"empty_trash":        classUnscopedWrite,
+	"create_record":      classWrite,
+	"update_record":      classWrite,
+	"delete_record":      classWrite,
 }
 
 // destructiveTools may destroy content rather than add to it or move it.
@@ -218,6 +225,8 @@ var destructiveTools = map[string]bool{
 	"delete_note":     true,
 	"delete_folder":   true,
 	"empty_trash":     true,
+	"update_record":   true,
+	"delete_record":   true,
 }
 
 func classOf(name string) toolClass {

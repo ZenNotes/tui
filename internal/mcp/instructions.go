@@ -264,6 +264,16 @@ const DefaultInstructions = "You are connected to a user's ZenNotes vault: plain
 	"  Permanently deleting one is the user's to do, in the app. Notes keep their\n" +
 	"  links to a deleted file, so tell the user which ones.\n" +
 	"\n" +
+	"## Databases\n" +
+	"\n" +
+	"A `.base` folder is a ZenNotes database: rows in `data.csv`, field\n" +
+	"types and views in `schema.json`. Never edit those files with the note or\n" +
+	"asset tools: use list_databases and describe_database, then list_records,\n" +
+	"read_record, create_record, update_record or delete_record.\n" +
+	"\n" +
+	"- Address a record by its `id`, which never changes.\n" +
+	"- Call describe_database before writing, so each value fits its field's type.\n" +
+	"\n" +
 	"## Comments: reviewing a note together\n" +
 	"\n" +
 	"Notes carry comment threads, kept beside the note and shown in the app's\n" +

@@ -117,6 +117,8 @@ type Doc struct {
 type Summary struct {
 	Path  string `json:"path"`
 	Title string `json:"title"`
+	// Folder is the system folder the database sits in.
+	Folder vault.NoteFolder `json:"-"`
 }
 
 func toPosix(p string) string { return strings.ReplaceAll(p, "\\", "/") }

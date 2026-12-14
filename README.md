@@ -1143,9 +1143,14 @@ For other clients, register the command `zn` with the argument `mcp`:
 { "mcpServers": { "zennotes": { "command": "zn", "args": ["mcp"] } } }
 ```
 
-The tools cover notes, folders, search, tasks, attachments, comments, archive
-and trash. They include everything the desktop's MCP server offers, plus these,
-which it does not have yet:
+The tools cover notes, folders, search, tasks, attachments, comments, archive,
+trash and databases. For a `.base` database, `list_databases` and
+`describe_database` say what there is and which type each field takes, and
+`list_records`, `read_record`, `create_record`, `update_record` and
+`delete_record` work on its records by their stable ids, with the app's rules
+for each field type and for record pages, so an assistant never edits
+`data.csv` or `schema.json` itself. They include everything the desktop's MCP
+server offers, plus these, which it does not have yet:
 
 | Tool | What it does |
 | --- | --- |

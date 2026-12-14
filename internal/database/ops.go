@@ -434,6 +434,14 @@ func (o *Ops) OpenDatabase(csvPath string) (*Doc, error) {
 	}, nil
 }
 
+// HasSchema says whether a database has a schema.json that parses. Without one,
+// OpenDatabase infers a schema and writes it, which a caller that must not write
+// (an assistant that only reads) asks about first.
+func (o *Ops) HasSchema(csvPath string) (bool, error) {
+	_, ok, err := o.readSidecar(toPosix(csvPath))
+	return ok, err
+}
+
 // WriteRows persists rows through the cheaper rows-only route.
 func (o *Ops) WriteRows(csvPath string, rows []Row) (*Doc, error) {
 	rel := toPosix(csvPath)
@@ -747,7 +755,7 @@ func (o *Ops) ListDatabases() ([]Summary, error) {
 			continue
 		}
 		csv := CSVPathForFormDir(vaultRelDir(f.Folder, f.Subpath, layout))
-		out = append(out, Summary{Path: csv, Title: TitleFromCSVPath(csv)})
+		out = append(out, Summary{Path: csv, Title: TitleFromCSVPath(csv), Folder: f.Folder})
 	}
 	if lister, ok := o.io.(CSVLister); ok {
 		files, err := lister.ListCSVFiles()
@@ -765,7 +773,8 @@ func (o *Ops) ListDatabases() ([]Summary, error) {
 			}
 			if IsLooseCSVPath(rel) || FormDirFromCSVPath(rel) != "" {
 				seen[rel] = true
-				out = append(out, Summary{Path: rel, Title: TitleFromCSVPath(rel)})
+				folder, _ := splitVaultPath(rel, layout)
+				out = append(out, Summary{Path: rel, Title: TitleFromCSVPath(rel), Folder: folder})
 			}
 		}
 	}
