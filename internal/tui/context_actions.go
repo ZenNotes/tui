@@ -51,6 +51,8 @@ func (a *App) contextActions() {
 		if n := v.selected(); n != nil {
 			a.noteContextMenu(n.Path)
 		}
+	case *flashcardsView:
+		v.actions(a)
 	case *filesView:
 		v.handleKey(a, vim.KeyEnter)
 	case *templatesView:

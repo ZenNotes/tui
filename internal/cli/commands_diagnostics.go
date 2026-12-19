@@ -12,9 +12,33 @@ import (
 
 	"github.com/ZenNotes/tui/internal/backend"
 	"github.com/ZenNotes/tui/internal/config"
+	"github.com/ZenNotes/tui/internal/flashcards"
 	"github.com/ZenNotes/tui/internal/selfupdate"
 	"github.com/ZenNotes/tui/internal/server"
+	"github.com/ZenNotes/tui/internal/vault"
 )
+
+// flashcardChecks gives the flashcard checks for a local vault that has a
+// flashcards object in vault.json. It gives none for any other vault, so the
+// output of a vault that does not use flashcards does not change. It only reads.
+func flashcardChecks(target backend.Target) []diagnosticCheck {
+	if target.Kind != backend.KindLocal {
+		return nil
+	}
+	v, err := vault.Open(target.Root)
+	if err != nil || !v.Settings().FlashcardsObject {
+		return nil
+	}
+	var checks []diagnosticCheck
+	for _, p := range flashcards.DoctorProblems(v) {
+		message := p.Message
+		if p.Warning {
+			message = "Warning: " + message
+		}
+		checks = append(checks, diagnosticCheck{Name: p.Name, OK: p.Warning, Message: message, Hint: p.Hint})
+	}
+	return checks
+}
 
 type workspaceStatus struct {
 	Version           string       `json:"version"`
@@ -231,6 +255,7 @@ func cmdDoctor(ctx context.Context, args Args) error {
 			cancel()
 		}
 		add("access", "Workspace is accessible", err)
+		checks = append(checks, flashcardChecks(target)...)
 	}
 	m := server.DefaultManager()
 	instances, instanceErr := m.List()

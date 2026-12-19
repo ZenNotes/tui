@@ -103,6 +103,9 @@ func (s *sidebarState) buildRows(a *App) []sidebarRow {
 	rows = append(rows, sidebarRow{kind: "quick", key: "quick", label: a.folderLabel(vault.FolderQuick), count: len(quick)})
 	rows = append(rows, s.folderRows(a, vault.FolderArchive)...)
 	rows = append(rows, sidebarRow{kind: "trash", key: "trash", label: a.folderLabel(vault.FolderTrash), count: len(a.notesIn(vault.FolderTrash))})
+	if a.flashcardsLocalOn() {
+		rows = append(rows, sidebarRow{kind: "flashcards", key: "flashcards", label: "Flashcards", count: a.flashcardsDueCount()})
+	}
 	rows = append(rows, sidebarRow{kind: "gap"})
 	// Tasks expands into its three layouts, so the board and the calendar
 	// are one Enter away instead of a mode key inside the view.
@@ -384,7 +387,7 @@ func (s *sidebarState) render(a *App, w, h int) string {
 		switch r.kind {
 		case "section", "tags", "databases":
 			style = th.Dim
-		case "home", "quick", "trash", "tasks", "taskmode", "help", "settings", "archive":
+		case "home", "quick", "trash", "tasks", "taskmode", "help", "settings", "archive", "flashcards":
 			style = th.Base
 		case "folder", "favorite-folder":
 			if r.depth == 0 {
@@ -459,6 +462,8 @@ func sidebarGlyph(r sidebarRow) string {
 		return "✎ "
 	case "trash":
 		return "⌫ "
+	case "flashcards":
+		return "▤ "
 	case "tasks":
 		if r.expanded {
 			return "▾ "
@@ -668,6 +673,8 @@ func (s *sidebarState) activate(a *App, open bool) {
 		a.openNoteList(tabQuickNotes)
 	case "trash":
 		a.openNoteList(tabTrash)
+	case "flashcards":
+		a.openFlashcards()
 	case "tasks":
 		_ = a.openTasksMode("")
 	case "taskmode":
@@ -822,6 +829,10 @@ func (s *sidebarState) contextMenu(a *App) {
 			{key: "o", label: "Open", run: func(a *App) { a.openNoteList(tabTrash) }},
 			{key: "E", label: "Empty trash", run: func(a *App) { a.emptyTrash() }},
 		})
+	case "flashcards":
+		a.showMenu("Flashcards", []menuItem{
+			{key: "o", label: "Open", run: func(a *App) { a.openFlashcards() }},
+		})
 	case "quick":
 		a.showMenu("Quick Notes", []menuItem{
 			{key: "o", label: "Open", run: func(a *App) { a.openNoteList(tabQuickNotes) }},
@@ -899,6 +910,9 @@ func (a *App) noteContextMenu(path string) {
 		items = append(items, menuItem{key: "R", label: "Restore", run: func(a *App) { a.restoreNote(path) }})
 		items = append(items, menuItem{key: "x", label: "Delete permanently", run: func(a *App) { a.deleteNoteForever(path) }})
 	} else {
+		if a.flashcardsLocalOn() {
+			items = append(items, menuItem{key: "f", label: "Move to flashcards", run: func(a *App) { a.moveToFlashcards(path) }})
+		}
 		items = append(items, menuItem{key: "x", label: "Move to trash", run: func(a *App) { a.trashNote(path) }})
 	}
 	a.showMenu(meta.Title, items)

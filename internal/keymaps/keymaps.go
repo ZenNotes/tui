@@ -117,6 +117,25 @@ var Catalog = []Entry{
 	{"nav.localEx", "view-actions", ":", "Open local ex prompt"},
 	{"nav.newQuickNote", "view-actions", "n", "New quick note from Quick Notes view"},
 	{"nav.unarchive", "view-actions", "u", "Unarchive selected note"},
+
+	// Flashcards keys. These ids are zn-only. The desktop catalog has no
+	// flashcards ids, so the desktop-shared entries above do not change.
+	{"flashcards.listNew", "flashcards", "n", "Flashcards list: new card"},
+	{"flashcards.listGroupKey", "flashcards", "c", "Flashcards list: choose the group key"},
+	{"flashcards.listFilter", "flashcards", "/", "Flashcards list: filter the cards"},
+	{"flashcards.listSort", "flashcards", "s", "Flashcards list: change the sort order"},
+	{"flashcards.listOpen", "flashcards", "Enter", "Flashcards list: open the card"},
+	{"flashcards.listEdit", "flashcards", "e", "Flashcards list: edit the card"},
+	{"flashcards.listTrash", "flashcards", "d", "Flashcards list: move the card to the trash"},
+	{"flashcards.listReview", "flashcards", "r", "Flashcards list: start a review"},
+	{"flashcards.reviewShowBack", "flashcards", "Space", "Flashcards review: show the back of the card"},
+	{"flashcards.reviewAgain", "flashcards", "1", "Flashcards review: grade Again"},
+	{"flashcards.reviewHard", "flashcards", "2", "Flashcards review: grade Hard"},
+	{"flashcards.reviewGood", "flashcards", "3", "Flashcards review: grade Good"},
+	{"flashcards.reviewEasy", "flashcards", "4", "Flashcards review: grade Easy"},
+	{"flashcards.reviewUndo", "flashcards", "u", "Flashcards review: undo the last grade"},
+	{"flashcards.reviewEdit", "flashcards", "e", "Flashcards review: edit the card"},
+	{"flashcards.makeCloze", "flashcards", "C", "New flashcard: make a cloze from the selection (Vim visual mode)"},
 }
 
 // Resolver answers "what is this action bound to" with overrides applied.

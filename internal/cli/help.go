@@ -295,6 +295,13 @@ func (s helpStyle) section(heading string, rows []helpRow, width int) []string {
 	return out
 }
 
+// parsedHelpArgs reads the global flags of a help request, for example
+// --vault. A parse error gives the flags that were read before it.
+func parsedHelpArgs(argv []string) (Args, error) {
+	_, args, err := parseCommand(argv)
+	return args, err
+}
+
 // RenderHelp is the pretty `zn --help`, colors gated on TTY detection and
 // the NO_COLOR / FORCE_COLOR conventions.
 func RenderHelp(argv []string) string {
@@ -303,7 +310,18 @@ func RenderHelp(argv []string) string {
 	out := s.header(width)
 	out = append(out, "", s.bold(s.yellow("USAGE")))
 	out = append(out, "  "+s.cyan("zn")+" "+s.magenta("<command>")+" "+s.dim("[arguments] [flags]"), "")
-	for _, sec := range helpSections {
+	sections := helpSections
+	// The flashcards section shows only for a local vault with the feature on.
+	if parsed, _ := parsedHelpArgs(argv); flashcardsShown(parsed) {
+		sections = make([]helpSection, 0, len(helpSections)+1)
+		for _, sec := range helpSections {
+			sections = append(sections, sec)
+			if sec.heading == "DATABASES" {
+				sections = append(sections, flashcardHelpSection)
+			}
+		}
+	}
+	for _, sec := range sections {
 		out = append(out, s.section(sec.heading, sec.rows, width)...)
 		out = append(out, "")
 	}

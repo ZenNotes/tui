@@ -111,6 +111,9 @@ func (v *settingsView) refresh(a *App) {
 		add(settingRow{"tasks", "excludedFolders", strings.Join(a.idx.settings.TasksExcludedFolders, ", "), true})
 		// The template folder takes its notes out of Tasks too (#1024).
 		add(settingRow{"templates", "folder", a.idx.settings.TemplateFolder, true})
+		for _, r := range a.flashcardSettingsRows() {
+			add(r)
+		}
 	}
 	v.list.clamp(len(v.settings))
 }
@@ -321,6 +324,10 @@ func (v *settingsView) handleKey(a *App, k vim.Key) bool {
 		if v.list.cursor < len(v.settings) {
 			switch row := v.settings[v.list.cursor]; row.kind() {
 			case rowSetting:
+				if row.section == "flashcards" {
+					v.editFlashcardSetting(a, row)
+					break
+				}
 				v.edit(a, row)
 			case rowAddRule:
 				v.addRule(a)

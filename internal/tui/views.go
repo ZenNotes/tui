@@ -66,6 +66,14 @@ func (a *App) openVirtualByPath(path string) {
 		a.openHome()
 	case path == tabSettings:
 		a.openSettings()
+	case path == tabFlashcards:
+		// A saved flashcards tab opens only for a local vault with the
+		// feature on.
+		if a.flashcardsLocalOn() {
+			a.openFlashcards()
+		}
+	case path == tabFlashcardsReview:
+		// A review does not come back after a restart.
 	case strings.HasPrefix(path, tabDatabase):
 		a.openDatabase(strings.TrimPrefix(path, tabDatabase))
 	}

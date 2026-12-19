@@ -21,17 +21,19 @@ const (
 
 // Virtual tab paths, the same scheme the desktop uses.
 const (
-	tabFiles      = "zen://files"
-	tabTemplates  = "zen://templates"
-	tabTasks      = "zen://tasks"
-	tabTags       = "zen://tags"
-	tabQuickNotes = "zen://quick-notes"
-	tabArchive    = "zen://archive"
-	tabTrash      = "zen://trash"
-	tabHelp       = "zen://help"
-	tabHome       = "zen://home"
-	tabSettings   = "zen://settings"
-	tabDatabase   = "zen://database/"
+	tabFiles            = "zen://files"
+	tabTemplates        = "zen://templates"
+	tabTasks            = "zen://tasks"
+	tabTags             = "zen://tags"
+	tabQuickNotes       = "zen://quick-notes"
+	tabArchive          = "zen://archive"
+	tabTrash            = "zen://trash"
+	tabHelp             = "zen://help"
+	tabHome             = "zen://home"
+	tabSettings         = "zen://settings"
+	tabFlashcards       = "zen://flashcards"
+	tabFlashcardsReview = "zen://flashcards/review"
+	tabDatabase         = "zen://database/"
 )
 
 func isVirtualPath(path string) bool {

@@ -37,6 +37,12 @@ func writeSnapshot(ctx context.Context, b backend.Backend, path, baseline, text 
 		file, err := b.WriteTemplate(ctx, vault.WriteTemplateInput{Slug: strings.TrimSuffix(current.Title, ".md"), Raw: text, PreviousSourcePath: path})
 		return vault.NoteMeta{Path: file.SourcePath, Title: current.Title}, err
 	}
+	if v := cardPageVault(b, path); v != nil {
+		if err := v.WriteCardPage(path, text); err != nil {
+			return vault.NoteMeta{}, err
+		}
+		return current.NoteMeta, nil
+	}
 	meta, err := b.WriteNoteIfUnchanged(ctx, path, text, current.Sha256)
 	if remote.IsNoteChanged(err) {
 		return vault.NoteMeta{}, errNoteConflict
@@ -289,6 +295,13 @@ func (p *palette) searchAsync(a *App, query string) {
 }
 
 func readSnapshot(ctx context.Context, b backend.Backend, rel string) (vault.NoteContent, error) {
+	if v := cardPageVault(b, rel); v != nil {
+		text, err := v.ReadCardPage(rel)
+		if err != nil {
+			return vault.NoteContent{}, err
+		}
+		return vault.NoteContent{NoteMeta: vault.NoteMeta{Path: rel, Title: strings.TrimSuffix(path.Base(rel), ".md")}, Body: text}, nil
+	}
 	if !strings.HasPrefix(rel, ".zennotes/templates/") {
 		return b.ReadNote(ctx, rel)
 	}
