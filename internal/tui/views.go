@@ -52,6 +52,10 @@ func (a *App) openVirtualByPath(path string) {
 		a.openFiles()
 	case path == tabTasks:
 		a.openTasks()
+	case path == tabOneLine:
+		if a.prefs.OneLineEnabled {
+			a.showOneLine()
+		}
 	case path == tabTags:
 		a.openTags("")
 	case path == tabQuickNotes:

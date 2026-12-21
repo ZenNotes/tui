@@ -777,26 +777,39 @@ func (a *App) renameFolderPrompt(folder vault.NoteFolder, sub string) {
 		if parent != "" {
 			next = parent + "/" + name
 		}
-		for _, buf := range a.buffers {
-			if err := a.saveBuffer(buf); err != nil {
-				a.notifyError(err.Error())
-				return
-			}
-		}
-		if _, err := a.backend.RenameFolder(context.Background(), folder, sub, next); err != nil {
+		if err := a.renameFolder(folder, sub, next); err != nil {
 			a.notifyError(err.Error())
 			return
-		}
-		oldDir := a.relDirFor(folder, sub)
-		newDir := a.relDirFor(folder, next)
-		for path := range a.buffers {
-			if strings.HasPrefix(path, oldDir+"/") {
-				a.repointNote(path, newDir+path[len(oldDir):])
-			}
 		}
 		a.notify("Renamed folder to " + next)
 		a.refreshIndex()
 	})
+}
+
+// renameFolder renames a folder with every edit in it saved first, and points
+// the open notes at their new paths.
+func (a *App) renameFolder(folder vault.NoteFolder, sub, next string) error {
+	if err := a.flushOneLine(); err != nil {
+		return err
+	}
+	for _, buf := range a.buffers {
+		if err := a.saveBuffer(buf); err != nil {
+			return err
+		}
+	}
+	if _, err := a.backend.RenameFolder(context.Background(), folder, sub, next); err != nil {
+		return err
+	}
+	oldDir := a.relDirFor(folder, sub)
+	newDir := a.relDirFor(folder, next)
+	for path := range a.buffers {
+		if strings.HasPrefix(path, oldDir+"/") {
+			a.repointNote(path, newDir+path[len(oldDir):])
+		}
+	}
+	a.moveOneLineNotes(oldDir, newDir)
+	a.reloadVaultSettings()
+	return nil
 }
 
 func (a *App) deleteFolderConfirm(folder vault.NoteFolder, sub string) {

@@ -228,6 +228,10 @@ func (a *App) switchTarget(target backend.Target) {
 		a.notifyError("Save failed: " + err.Error())
 		return
 	}
+	if err := a.flushOneLine(); err != nil {
+		a.notifyError(a.oneLine.failure(err))
+		return
+	}
 	// A server is checked before anything is torn down, so a wrong URL or
 	// token leaves the current vault in place with a plain message.
 	if target.Kind == backend.KindRemote {
@@ -274,6 +278,7 @@ func (a *App) switchTarget(target backend.Target) {
 	a.markedNotes = nil
 	a.markedMoveDirs = nil
 	a.boardOrder = nil
+	a.oneLine = nil
 	a.buffers = map[string]*noteBuffer{}
 	a.noteModes = map[string]paneMode{}
 	a.panes = newPaneTree()

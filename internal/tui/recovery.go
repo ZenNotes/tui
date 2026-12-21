@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/ZenNotes/tui/internal/config"
+	"github.com/ZenNotes/tui/internal/vault"
 	"os"
 	"path/filepath"
 	"time"
@@ -16,6 +17,14 @@ func (a *App) writeRecovery(cause error) error {
 	for p, b := range a.buffers {
 		if b.dirty() {
 			notes[p] = b.ed.Text()
+		}
+	}
+	if a.oneLine != nil && a.idx != nil {
+		for iso, d := range a.oneLine.pending {
+			if day, ok := vault.OneLineDay(iso); ok && vault.NormalizeOneLine(d.text) != "" {
+				p := a.oneLineYearPath(day.Year())
+				notes[p] = vault.SetOneLine(notes[p], iso, d.text, d.clock, d.place)
+			}
 		}
 	}
 	if len(notes) == 0 {

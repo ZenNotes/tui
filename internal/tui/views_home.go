@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,7 +43,7 @@ type homeStats struct {
 
 // homeItem is one selectable entry, in navigation order.
 type homeItem struct {
-	kind   string // daily, task, note, folder, week, tags, tag, action
+	kind   string // daily, one-line, task, note, folder, week, tags, tag, action
 	label  string
 	note   *vault.NoteMeta
 	task   *vault.Task
@@ -79,6 +80,9 @@ func (v *homeView) refresh(a *App) {
 		v.dailyPath = rel
 	}
 	v.items = append(v.items, homeItem{kind: "daily", label: title, run: func(a *App) { a.openPeriodic(periodic.Daily, 0) }})
+	if a.prefs.OneLineEnabled {
+		v.items = append(v.items, homeItem{kind: "one-line", label: a.oneLineName()})
+	}
 	// Tasks: overdue first, then today.
 	tasks := a.displayTasks()
 	groups := vault.GroupTasks(tasks, now)
@@ -217,6 +221,9 @@ func (v *homeView) render(a *App, w, h int, focused bool) string {
 	gap := max(1, inner-lipgloss.Width(left)-lipgloss.Width(right))
 	addLine(left + strings.Repeat(" ", gap) + right)
 	actions := []string{a.keyOf("global.newNoteHere") + " new note", a.keyOf("global.searchNotes") + " search", a.keyOf("vim.leaderPrefix") + " d daily", a.keyOf("vim.leaderPrefix") + " q capture", a.keyOf("vim.leaderPrefix") + " x tasks"}
+	if key := a.keyOf("vim.leaderOneLine"); a.prefs.OneLineEnabled && key != "" {
+		actions = slices.Insert(actions, 3, a.keyOf("vim.leaderPrefix")+" "+key+" one line")
+	}
 	styled := []string{}
 	for _, act := range actions {
 		key, verb, _ := strings.Cut(act, " ")
@@ -260,6 +267,15 @@ func (v *homeView) render(a *App, w, h int, focused bool) string {
 		}
 		hits = append(hits, homeHit{x: 0, y: len(body), w: leftW - 4, idx: idx})
 		body = append(body, line)
+		if idx, ok := itemIdx["one-line"]; ok {
+			label := truncateCells(v.oneLineLabel(a), leftW-4)
+			line := th.Base.Foreground(th.Accent).Render(label)
+			if sel(idx) {
+				line = th.SelectedFocus.Render(padRight(label, leftW-4))
+			}
+			hits = append(hits, homeHit{x: 0, y: len(body), w: leftW - 4, idx: idx})
+			body = append(body, line)
+		}
 		body = append(body, "")
 		if len(v.tasksToday) == 0 {
 			body = append(body, th.Muted.Render("Nothing due today"))
@@ -417,6 +433,20 @@ func (v *homeView) render(a *App, w, h int, focused bool) string {
 		visible = visible[:h]
 	}
 	return fitBlock(strings.Join(visible, "\n"), w, h)
+}
+
+// oneLineLabel says, as the daily note's row does, what is there already or
+// what Enter starts.
+func (v *homeView) oneLineLabel(a *App) string {
+	if a.idx != nil && a.idx.oneLine != nil {
+		now := oneLineNow()
+		if note, ok := a.idx.oneLine.notes[a.oneLineYearPath(now.Year())]; ok {
+			if days, _ := vault.ParseOneLines(note.body, now.Year()); days[now.Format(isoDate)] != "" {
+				return "▸ Today's line"
+			}
+		}
+	}
+	return "＋ Write today's line"
 }
 
 func rightOr(rightW, leftW int) int {
@@ -690,6 +720,8 @@ func (v *homeView) activate(a *App, it homeItem) {
 	switch it.kind {
 	case "daily":
 		a.openPeriodic(periodic.Daily, 0)
+	case "one-line":
+		a.openOneLine()
 	case "task":
 		a.openTaskSource(*it.task)
 	case "note":
@@ -743,7 +775,7 @@ func (v *homeView) click(a *App, p *pane, x, y int, m tea.MouseMsg, double bool)
 				v.activate(a, it)
 			case it.task != nil && x-hh.x <= 1:
 				a.toggleTask(*it.task)
-			case it.kind == "daily" || it.kind == "tags":
+			case it.kind == "daily" || it.kind == "one-line" || it.kind == "tags":
 				v.activate(a, it)
 			}
 			return

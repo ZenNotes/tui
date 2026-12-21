@@ -62,6 +62,11 @@ func (a *App) applyPreferences(p config.Prefs) {
 			}
 		}
 	}
+	if old.OneLineEnabled && !p.OneLineEnabled {
+		a.closeOneLine()
+	} else if !old.OneLineEnabled && p.OneLineEnabled {
+		a.refreshIndex() // the journal is read only while it is on
+	}
 	a.invalidatePreviews()
 	if a.idx != nil {
 		a.sidebar.rebuild(a)

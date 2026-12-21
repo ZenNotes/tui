@@ -54,6 +54,7 @@ var Catalog = []Entry{
 	{"vim.leaderOpenBuffers", "vim", "o", "Leader: open buffers"},
 	{"vim.leaderWorkflows", "vim", "a", "Leader: open workflows"},
 	{"vim.leaderAtlas", "vim", "g", "Leader: open atlas"},
+	{"vim.leaderOneLine", "vim", "j", "Leader: one line a day"},
 	{"vim.leaderSearchNotes", "vim", "f", "Leader: search notes"},
 	{"vim.leaderSearchGroup", "vim", "s", "Leader: search…"},
 	{"vim.leaderSearchVaultText", "vim", "t", "Leader search: vault text"},

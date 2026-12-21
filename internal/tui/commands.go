@@ -26,6 +26,11 @@ type command struct {
 	run   func(a *App, buf *noteBuffer, cmd vim.ExCommand) error
 	// palette false keeps a command out of the palette (argument-only ones).
 	palette bool
+	// titleOf replaces title for a command named after something renamable.
+	titleOf func(a *App) string
+	// offered false keeps a command that cannot run now out of the palette and
+	// the completions. Typed in full it still runs, to say why it does not.
+	offered func(a *App) bool
 }
 
 var errNotInTerminal = fmt.Errorf("that feature lives in the desktop app; the terminal cannot run it")
@@ -37,6 +42,7 @@ func (a *App) commandTable() []command {
 	openView := func(path string) func(a *App, buf *noteBuffer, cmd vim.ExCommand) error {
 		return func(a *App, _ *noteBuffer, _ vim.ExCommand) error { a.openVirtualByPath(path); return nil }
 	}
+	oneLineOn := func(a *App) bool { return a.prefs.OneLineEnabled }
 	a.commands = []command{
 		{names: []string{"complete"}, title: "Complete Markdown token", palette: true, run: func(a *App, _ *noteBuffer, _ vim.ExCommand) error { a.markdownCompletion(); return nil }},
 		{names: []string{"table"}, title: "Markdown table actions", palette: true, run: func(a *App, _ *noteBuffer, _ vim.ExCommand) error { a.tableMenu(); return nil }},
@@ -327,6 +333,21 @@ func (a *App) commandTable() []command {
 			}
 			return nil
 		}},
+		{names: []string{"oneline"}, titleOf: func(a *App) string { return "Open " + a.oneLineTitle() }, offered: oneLineOn, palette: true, run: func(a *App, _ *noteBuffer, _ vim.ExCommand) error {
+			a.openOneLine()
+			return nil
+		}},
+		{names: []string{"onelineback"}, titleOf: func(a *App) string { return "Look Back in " + a.oneLineTitle() }, offered: oneLineOn, palette: true, run: func(a *App, _ *noteBuffer, _ vim.ExCommand) error {
+			a.openOneLineLookBack()
+			return nil
+		}},
+		{names: []string{"onelinerename"}, titleOf: func(a *App) string { return "Rename " + a.oneLineTitle() + "…" }, offered: (*App).canRenameOneLine, palette: true, run: func(a *App, _ *noteBuffer, cmd vim.ExCommand) error {
+			if name := strings.TrimSpace(cmd.Args); name != "" {
+				return a.renameOneLine(name)
+			}
+			a.renameOneLinePrompt()
+			return nil
+		}},
 		{names: []string{"settings", "preferences"}, title: "Open Settings", palette: true, run: openView(tabSettings)},
 		{names: []string{"view"}, title: "Open a view", run: func(a *App, _ *noteBuffer, cmd vim.ExCommand) error {
 			switch strings.ToLower(strings.TrimSpace(cmd.Args)) {
@@ -344,6 +365,8 @@ func (a *App) commandTable() []command {
 				a.openHome()
 			case "help":
 				a.openHelp()
+			case "oneline", "one-line":
+				a.openOneLine()
 			case "settings":
 				a.openSettings()
 			case "board", "kanban", "calendar", "list":
@@ -749,7 +772,9 @@ func (a *App) runEx(buf *noteBuffer, cmd vim.ExCommand) (bool, error) {
 func (a *App) exCommandNames() []string {
 	names := []string{}
 	for _, c := range a.commandTable() {
-		names = append(names, c.names[0])
+		if c.offered == nil || c.offered(a) {
+			names = append(names, c.names[0])
+		}
 	}
 	sort.Strings(names)
 	return names
@@ -794,6 +819,9 @@ func (a *App) completeEx(text string) (string, []string) {
 		cands = themeNames()
 	case "view":
 		cands = []string{"tasks", "tags", "trash", "quick", "archive", "home", "help", "settings", "list", "board", "calendar"}
+		if a.prefs.OneLineEnabled {
+			cands = append(cands, "oneline")
+		}
 	case "template", "tmpl", "insert", "inserttemplate":
 		for _, t := range a.allTemplates() {
 			cands = append(cands, t.Name)
@@ -897,11 +925,18 @@ func (a *App) openCommandPalette() {
 	items := []paletteItem{}
 	seen := map[string]bool{}
 	for _, c := range a.commandTable() {
-		if !c.palette || seen[c.title] {
+		if c.offered != nil && !c.offered(a) {
 			continue
 		}
-		seen[c.title] = true
-		items = append(items, paletteItem{label: c.title, detail: ":" + c.names[0], id: c.names[0]})
+		title := c.title
+		if c.titleOf != nil {
+			title = c.titleOf(a)
+		}
+		if !c.palette || seen[title] {
+			continue
+		}
+		seen[title] = true
+		items = append(items, paletteItem{label: title, detail: ":" + c.names[0], id: c.names[0]})
 	}
 	extra := []paletteItem{
 		{label: "Toggle favorite for this note", detail: "Space l s", id: "fav"},

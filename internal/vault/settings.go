@@ -95,6 +95,9 @@ type VaultSettings struct {
 	// and text search; see template_folder.go.
 	TemplateFolder      string
 	TypstPreambleFolder string
+	// OneLineFolder is `oneLine.folder`, a path inside the main notes area; ""
+	// is the default folder. Read it through OneLinePath and OneLineName.
+	OneLineFolder string
 	// Raw is the decoded file, kept so a targeted write can preserve every
 	// key this process does not model.
 	Raw map[string]any
@@ -196,6 +199,7 @@ func normalizeVaultSettings(raw map[string]any) VaultSettings {
 		s.TasksIncludedFolders = NormalizeTasksExcludedFolders(stringsOf(tasks["includedFolders"]))
 	}
 	s.TemplateFolder = templateFolderOf(raw)
+	s.OneLineFolder = oneLineFolderOf(raw)
 	if typst := mapOf(raw["typstPreambles"]); typst != nil {
 		if folder := normalizeTypstPreambleFolder(stringOf(typst["folder"])); folder != "" {
 			s.TypstPreambleFolder = folder
@@ -506,7 +510,8 @@ func rewriteFolderKeyedMap(m map[string]any, folder NoteFolder, oldSub, newSub s
 // the same folders after a rename or move: the Tasks folder lists, which hold
 // vault-relative paths (mirrors rewriteTasksFoldersForRename in
 // tasks-excluded-folders.ts), the template folder, another such path
-// (rewriteTemplateFolderForRename), and the folder icons and colors, keyed by
+// (rewriteTemplateFolderForRename), the one line a day folder
+// (rewriteOneLineForRename), and the folder icons and colors, keyed by
 // bucket and subpath, as desktop main and the server rewrite them. vault.json
 // is written only when an entry moves.
 func (v *Vault) rewriteSettingsForFolderRename(folder NoteFolder, oldSub, newSub, oldRel, newRel string) error {
@@ -516,9 +521,10 @@ func (v *Vault) rewriteSettingsForFolderRename(folder NoteFolder, oldSub, newSub
 	s := v.Settings()
 	tasksMove := listHasFolder(s.TasksExcludedFolders, oldRel) || listHasFolder(s.TasksIncludedFolders, oldRel)
 	templateFolder := rewriteTemplateFolderForRename(s.TemplateFolder, oldRel, newRel)
+	oneLine := rewriteOneLineForRename(s.OneLineFolder, folder, oldSub, newSub)
 	_, iconsMove := rewriteFolderKeyedMap(mapOf(s.Raw["folderIcons"]), folder, oldSub, newSub)
 	_, colorsMove := rewriteFolderKeyedMap(mapOf(s.Raw["folderColors"]), folder, oldSub, newSub)
-	if !tasksMove && templateFolder == s.TemplateFolder && !iconsMove && !colorsMove {
+	if !tasksMove && templateFolder == s.TemplateFolder && oneLine == s.OneLineFolder && !iconsMove && !colorsMove {
 		return nil
 	}
 	return v.UpdateSettings(func(raw map[string]any) {
@@ -532,6 +538,9 @@ func (v *Vault) rewriteSettingsForFolderRename(folder NoteFolder, oldSub, newSub
 		// Only the folder is replaced; anything else under `templates` stays.
 		if templates, _ := raw["templates"].(map[string]any); templates != nil && templateFolder != s.TemplateFolder {
 			templates["folder"] = templateFolder
+		}
+		if oneLine != s.OneLineFolder {
+			SetOneLineFolder(raw, oneLine)
 		}
 		for _, key := range []string{"folderIcons", "folderColors"} {
 			if next, changed := rewriteFolderKeyedMap(mapOf(raw[key]), folder, oldSub, newSub); changed {

@@ -65,6 +65,7 @@ type Prefs struct {
 	SystemFolderLabels      map[string]string
 	WorkflowsEnabled        bool
 	AtlasEnabled            bool
+	OneLineEnabled          bool
 
 	KeymapOverrides map[string]string
 
@@ -249,6 +250,7 @@ func applyPrefs(p *Prefs, doc map[string]any) {
 	p.SavedTaskFilters = mergeStringTable(map[string]string{}, section("saved_filters"))
 	setBool(view, "workflows_enabled", &p.WorkflowsEnabled)
 	setBool(view, "atlas_enabled", &p.AtlasEnabled)
+	setBool(view, "one_line_enabled", &p.OneLineEnabled)
 	if list, ok := view["kanban_statuses"].([]any); ok {
 		p.KanbanStatuses = []string{}
 		for _, e := range list {

@@ -113,7 +113,9 @@ func (a *App) hintLine() string {
 		case focusOutline, focusConnections, focusCalendar:
 			line = a.keysHint(arrowHints)
 		default:
-			if tab := a.activeTab(); tab != nil && tab.view != nil {
+			if tab := a.activeTab(); tab != nil && tab.path == tabOneLine {
+				line = tab.view.hint(a)
+			} else if tab != nil && tab.view != nil {
 				line = a.keysHint(append(arrowHints, hintPair{"global.searchNotes", "search"})) + " · F2 actions · Vim mode off"
 			} else {
 				line = a.keysHint(plainEditorHints)

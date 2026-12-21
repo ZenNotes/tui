@@ -24,6 +24,7 @@ const (
 	tabFiles      = "zen://files"
 	tabTemplates  = "zen://templates"
 	tabTasks      = "zen://tasks"
+	tabOneLine    = "zen://one-line"
 	tabTags       = "zen://tags"
 	tabQuickNotes = "zen://quick-notes"
 	tabArchive    = "zen://archive"
@@ -315,6 +316,12 @@ func (a *App) closeTabWith(p *pane, idx int, discard bool) {
 	if t.pinned {
 		a.notify("Pinned tab: :pin again to unpin it first")
 		return
+	}
+	if t.path == tabOneLine {
+		if err := a.flushOneLine(); err != nil && !discard {
+			a.notifyError(a.oneLine.failure(err))
+			return
+		}
 	}
 	if !isVirtualPath(t.path) {
 		if buf, ok := a.buffers[t.path]; ok {

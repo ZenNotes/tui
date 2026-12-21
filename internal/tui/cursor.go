@@ -106,6 +106,11 @@ func (a *App) uncoveredCursor() cursorState {
 		return cursorState{visible: true, x: a.cmdlineX, y: a.height - 1, shape: cursorShapeBar}
 	}
 	t := a.activeTab()
+	if t != nil && t.view != nil {
+		if v, ok := t.view.(*oneLineView); ok {
+			return v.pageCursor(a, a.activePane)
+		}
+	}
 	if t == nil || t.view != nil || t.mode == modePreview {
 		return cursorState{}
 	}
@@ -144,6 +149,7 @@ var canSuspend = runtime.GOOS != "windows"
 
 // suspend hands the terminal to the shell until `fg`.
 func (a *App) suspend() {
+	_ = a.flushOneLine() // no timer runs while the program is stopped
 	if canSuspend {
 		a.suspendCursor()
 	}

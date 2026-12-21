@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"github.com/ZenNotes/tui/internal/vault"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -92,6 +93,12 @@ func (a *App) paneFrameTitle(p *pane) string {
 			return "database"
 		case *tasksView:
 			return "tasks"
+		case *oneLineView:
+			// A name someone chose keeps its letter case.
+			if v.name != vault.OneLineDefaultFolder {
+				return v.name
+			}
+			return strings.ToLower(v.name)
 		case *tagsView:
 			return "tags"
 		case *homeView:

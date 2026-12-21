@@ -27,6 +27,9 @@ behavior fixtures from `ZenNotes/zennotes`, not another repository's source tree
   the `## Access` section a scope appends are outside this fixture.
 - `internal/vault/testdata/task-recurrence.cases.json` is the check-off table for
   recurring tasks, from `packages/shared-domain`, which the desktop runs too.
+- `internal/vault/testdata/one-line.json` is the One line a day note format, from
+  `packages/shared-domain`: reading and writing a day, merging, names and the
+  journal's folder setting.
 - Adjacent `.source.json` files record each upstream path and SHA-256. Tests
   verify the checked-in bytes before interpreting the contract.
 

@@ -41,7 +41,7 @@ vault too.
   ids, so scripts written for one work with the other.
 - **`zn tui`, the app.** Sidebar, tabs, splits, a reading view, Tasks as a
   list, Kanban board or calendar, Tags, databases with table and board
-  views, templates, daily notes, a command palette, and a Vim engine at the
+  views, templates, daily notes, a one line a day journal, a command palette, and a Vim engine at the
   core of everything. Prefer a plain editor? Turn Vim off. Files, comments,
   bulk actions, editable settings, themes, and per-vault sessions are included.
 - **`zn mcp`.** The desktop MCP server's tools and more, for Claude
@@ -564,6 +564,7 @@ and preview, `Alt+.` for zen) work where the terminal sends Option as Alt
 | `o` `f` `s t` | Open buffers, search notes, search vault text |
 | `e` `p` `c` | Toggle the sidebar, the outline panel, the calendar panel |
 | `x` `k` | Tasks, the Kanban board |
+| `j` | One line a day, when it is turned on |
 | `d` `w` `m` | Today's daily note, this week's, this month's |
 | `n` `q` `t` `i` | New note, quick capture, new note from a template, insert a template |
 | `v` | Switch vault or server |
@@ -657,6 +658,18 @@ reloads it afterwards. In Vim mode, `Ctrl+Z` suspends to the shell.
   show `plan <day>` before the due date and cards `»<day>` after it, and the
   menu's Plan for… sets or clears it. On the board's date columns a planned
   card moves its plan.
+- **One line a day** (`Space j`, `:oneline`) is a journal of one line per day,
+  off until `one_line_enabled` is on under `[view]` (a row in `:settings`,
+  shared with the desktop). It opens on today, ready to write; Enter finishes
+  the line, and clearing it removes the day. `Tab` moves to the place, which is
+  only ever what you type. `h`/`l` go to another day to fill in one you missed,
+  `t` to today. `b` looks back: every line, newest first, over a timeline with a
+  row per year; `j`/`k`, `h`/`l` and `H`/`L` move by line, month and year. With
+  Vim mode off, use the arrows, `Home`, `PgUp`/`PgDn` and `F2`. Lines are kept
+  as one note per year, such as `One line a day/2026.md`, with bullets like
+  `- 2026-12-21 (21:14 @ Lisbon) Your line.` The journal is named after its
+  folder; `:onelinerename` renames both, except on a server that cannot keep
+  the name.
 - **Tags**: `Tab` multi-selects, `a` toggles any/all, `r`/`x` rename or
   remove a tag everywhere.
 - **Databases**: every `.base` folder and every loose `.csv` file, with
@@ -664,7 +677,7 @@ reloads it afterwards. In Vim mode, `Ctrl+Z` suspends to the shell.
   links), a header row for editing fields, saved filters and sorts, several
   table and board views, record pages, and a raw CSV toggle. `:dbconvert`
   turns a loose file into a folder.
-- **Home** is a dashboard of today's note and tasks, recent notes, the week,
+- **Home** is a dashboard of today's note, line and tasks, recent notes, the week,
   favorites and tags. **Quick Notes**, **Archive** and **Trash** are lists
   with their own actions (`u` unarchive, `r` restore, `E` empty the trash).
 - **Files** (`:files` / `:assets`): filter/sort attachments, inspect usage,
@@ -957,7 +970,7 @@ layout choices do not change these terminal layouts.
 | --- | --- |
 | `[vim]` | `enabled`, `which_key_hints`, `insert_escape` |
 | `[editor]` | `line_number_mode`, `word_wrap`, `completed_task_style` |
-| `[view]` | `tasks_view_mode`, `kanban_group_by`, `kanban_statuses`, `note_sort_order` |
+| `[view]` | `tasks_view_mode`, `kanban_group_by`, `kanban_statuses`, `note_sort_order`, `one_line_enabled` |
 | `[appearance]` | `theme_family`, `theme_mode`, `theme_id` |
 | `[tweaks]` | `accent = "#ff3b30"`: the desktop's Quick tweaks colors |
 | `[terminal]` | `mouse`, `autosave`, `preview_style`, `images`, `theme`, `math`, `render_timeout`, `render_concurrency`, `view_mode_field`, `kanban_hide_empty_columns`, `kanban_card_title_lines`, `kanban_card_fields`, `preview_frontmatter` and `[terminal.view_mode_rules]` (terminal only) |

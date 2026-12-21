@@ -47,6 +47,8 @@ func (a *App) contextActions() {
 			items = append([]menuItem{{key: "e", label: "Edit selected task", run: func(a *App) { a.taskMenu(copy) }}}, items...)
 		}
 		a.showMenu("Tasks", items)
+	case *oneLineView:
+		v.menu(a)
 	case *noteListView:
 		if n := v.selected(); n != nil {
 			a.noteContextMenu(n.Path)

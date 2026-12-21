@@ -70,6 +70,9 @@ func (a *App) leaderTree() *leaderNode {
 	add(root, "vim.leaderDailyNote", "Daily note", func(a *App) { a.openPeriodic(periodic.Daily, 0) })
 	add(root, "vim.leaderWeeklyNote", "Weekly note", func(a *App) { a.openPeriodic(periodic.Weekly, 0) })
 	add(root, "vim.leaderMonthlyNote", "Monthly note", func(a *App) { a.openPeriodic(periodic.Monthly, 0) })
+	if a.prefs.OneLineEnabled {
+		add(root, "vim.leaderOneLine", a.oneLineName(), func(a *App) { a.openOneLine() })
+	}
 	add(root, "vim.leaderCalendar", "Calendar", func(a *App) { a.toggleSidePanel(&a.calendarOpen, focusCalendar) })
 	add(root, "vim.hintMode", "Hint mode", func(a *App) { a.startHintMode() })
 	add(root, "vim.leaderKanban", "Kanban board", func(a *App) { _ = a.openTasksMode("kanban") })

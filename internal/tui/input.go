@@ -60,6 +60,12 @@ func (a *App) handleKey(k vim.Key) tea.Cmd {
 		a.paneCommand(k)
 		return a.afterKey()
 	}
+	if a.oneLineFocused() && a.oneLine.takesText() {
+		if !a.chordKey(k, true) {
+			a.oneLine.handleKey(a, k)
+		}
+		return a.afterKey()
+	}
 	if k.IsCtrl('c') {
 		if buf := a.activeBuffer(); buf != nil && a.focus == focusPane && buf.ed.Mode() != vim.ModeNormal {
 			buf.ed.HandleKey(vim.KeyEsc)
@@ -237,6 +243,7 @@ func (a *App) completionKey(buf *noteBuffer, k vim.Key) bool {
 
 // afterKey flushes queued commands and the quit signal.
 func (a *App) afterKey() tea.Cmd {
+	a.leaveOneLine()
 	a.persistPreferences()
 	if a.quitting {
 		return tea.Quit
@@ -267,6 +274,10 @@ func (a *App) refreshIndex() {
 }
 
 func (a *App) quit() {
+	if err := a.flushOneLine(); err != nil {
+		a.notifyError(a.oneLine.failure(err))
+		return
+	}
 	if !a.prefs.Autosave {
 		if a.hasUnsaved() {
 			a.notifyError(errUnsavedEdits.Error())

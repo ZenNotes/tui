@@ -112,6 +112,9 @@ func (s *sidebarState) buildRows(a *App) []sidebarRow {
 			rows = append(rows, sidebarRow{kind: "taskmode", key: "tasks:" + mode, label: mode, depth: 1, subpath: mode})
 		}
 	}
+	if a.prefs.OneLineEnabled {
+		rows = append(rows, sidebarRow{kind: "one-line", key: "one-line", label: a.oneLineName()})
+	}
 	if a.idx != nil && len(a.idx.tags) > 0 {
 		key := "section:tags"
 		rows = append(rows, sidebarRow{kind: "tags", key: key, label: "Tags", expandable: true, expanded: s.expanded(key), count: len(a.idx.tags)})
@@ -376,6 +379,9 @@ func (s *sidebarState) render(a *App, w, h int) string {
 		// Built-in rows are lowercase chrome: group headings dim, entries
 		// in the base color. Note titles and folder names keep their case.
 		builtin := r.kind != "note" && r.kind != "tag" && r.kind != "database" && !(r.kind == "folder" && r.depth > 0) && r.kind != "favorite-folder"
+		if r.kind == "one-line" && r.label != vault.OneLineDefaultFolder {
+			builtin = false // someone chose this name
+		}
 		if builtin {
 			label = strings.ToLower(label)
 		}
@@ -384,7 +390,7 @@ func (s *sidebarState) render(a *App, w, h int) string {
 		switch r.kind {
 		case "section", "tags", "databases":
 			style = th.Dim
-		case "home", "quick", "trash", "tasks", "taskmode", "help", "settings", "archive":
+		case "home", "quick", "trash", "tasks", "taskmode", "one-line", "help", "settings", "archive":
 			style = th.Base
 		case "folder", "favorite-folder":
 			if r.depth == 0 {
@@ -459,6 +465,8 @@ func sidebarGlyph(r sidebarRow) string {
 		return "✎ "
 	case "trash":
 		return "⌫ "
+	case "one-line":
+		return "─ "
 	case "tasks":
 		if r.expanded {
 			return "▾ "
@@ -672,6 +680,8 @@ func (s *sidebarState) activate(a *App, open bool) {
 		_ = a.openTasksMode("")
 	case "taskmode":
 		_ = a.openTasksMode(r.subpath)
+	case "one-line":
+		a.openOneLine()
 	case "tag":
 		if r.expandable && open {
 			s.collapsed[r.key] = false
@@ -743,6 +753,8 @@ func (s *sidebarState) renameSelected(a *App) {
 		if r.subpath != "" {
 			a.renameFolderPrompt(r.folder, r.subpath)
 		}
+	case "one-line":
+		a.renameOneLinePrompt()
 	case "tag":
 		a.renameTagPrompt(r.tag)
 	}
@@ -827,6 +839,12 @@ func (s *sidebarState) contextMenu(a *App) {
 			{key: "o", label: "Open", run: func(a *App) { a.openNoteList(tabQuickNotes) }},
 			{key: "n", label: "New quick note", run: func(a *App) { a.newQuickNote() }},
 		})
+	case "one-line":
+		items := []menuItem{{key: "o", label: "Open", run: func(a *App) { a.openOneLine() }}, {key: "b", label: "Look back", run: func(a *App) { a.openOneLineLookBack() }}}
+		if a.canRenameOneLine() {
+			items = append(items, menuItem{key: "r", label: "Rename", run: func(a *App) { a.renameOneLinePrompt() }})
+		}
+		a.showMenu(r.label, items)
 	case "database":
 		name := r.dbName
 		a.showMenu(name, []menuItem{

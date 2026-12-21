@@ -8,8 +8,10 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -86,6 +88,11 @@ type App struct {
 	markedNotes    map[string]bool
 	markedMoveDirs map[string]string
 	boardOrder     map[string][]string
+	// oneLine is the One line a day page, kept while its tabs come and go so a
+	// line that could not be written is not lost with them.
+	oneLine *oneLineView
+	// oneLineWrites counts the journal's writes: see adoptOneLineJournal.
+	oneLineWrites int
 	// cardFields caches the frontmatter behind the Tasks board's cards, for
 	// [terminal] kanban_card_fields. cardFieldsAsked holds the reads in
 	// flight; both belong to the vault cardFieldsEpoch names.
@@ -233,6 +240,20 @@ func runProgram(app *App, out cursorFile, in io.Reader, teaOpts ...tea.ProgramOp
 	}
 	p := tea.NewProgram(app, teaOpts...)
 	app.program = p
+	// A closed terminal hangs up, which ends the process on the spot unless it
+	// is caught: quitting instead lets shutdown save what was typed last.
+	hangup := make(chan os.Signal, 1)
+	signal.Notify(hangup, syscall.SIGHUP)
+	defer signal.Stop(hangup)
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		select {
+		case <-hangup:
+			p.Quit()
+		case <-done:
+		}
+	}()
 	_, err := p.Run()
 	saveErr := app.shutdown()
 	if err == nil {
@@ -327,13 +348,15 @@ func (a *App) shutdown() error {
 	for _, p := range a.tempFiles {
 		_ = os.Remove(p)
 	}
-	var err error
+	// A line has no unsaved state of its own to choose, so it is written even
+	// with autosave off.
+	err := a.flushOneLine()
 	if a.prefs.Autosave {
-		err = a.saveAllBuffers()
+		err = errors.Join(err, a.saveAllBuffers())
 	} else if !a.discardUnsaved && a.hasUnsaved() {
 		// Exiting without :q or :qa, such as the terminal closing. The edits
 		// were never saved, so they go to a recovery copy, not the vault.
-		err = errors.New("autosave is off and notes had unsaved edits")
+		err = errors.Join(err, errors.New("autosave is off and notes had unsaved edits"))
 	}
 	if err != nil {
 		err = a.writeRecovery(err)
@@ -362,6 +385,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if err := a.reloadPreferences(); err != nil {
 				a.notifyError(err.Error())
 			}
+		}
+		if a.oneLine != nil {
+			a.oneLine.followToday()
 		}
 		return a, tea.Batch(configPollCmd(), a.flush())
 	case tea.ResumeMsg:
@@ -470,6 +496,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// would lose every column and its selection with them.
 			m.idx.tasks, m.idx.tasksAt = a.idx.tasks, a.idx.tasksAt
 		}
+		a.adoptOneLineJournal(m)
 		a.idx = m.idx
 		a.sidebar.rebuild(a)
 		a.refreshViews()
@@ -529,6 +556,11 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		a.armAutosave()
 		return a, a.flush()
+	case oneLineSaveMsg:
+		if m.epoch == a.epoch && a.oneLine != nil {
+			a.oneLine.autosave(a, m.seq)
+		}
+		return a, a.flush()
 	case sessionSaveMsg:
 		a.sessionArmed = false
 		if a.sessionDirty {
@@ -575,6 +607,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseMsg:
 		a.deferReads = true
 		a.handleMouse(m)
+		a.leaveOneLine()
 		a.deferReads = false
 		return a, a.flush()
 	}

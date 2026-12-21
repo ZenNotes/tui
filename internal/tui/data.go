@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	tea "github.com/charmbracelet/bubbletea"
+	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -26,6 +27,8 @@ type index struct {
 	search   []search.Entry
 	loadedAt time.Time
 	tasksAt  time.Time
+	// oneLine is nil while One line a day is off.
+	oneLine *oneLineJournal
 }
 
 type tagCount struct {
@@ -37,6 +40,8 @@ type indexLoadedMsg struct {
 	epoch *int
 	idx   *index
 	err   error
+	// oneLineWrites is App.oneLineWrites when the load began.
+	oneLineWrites int
 }
 
 type tasksLoadedMsg struct {
@@ -47,6 +52,13 @@ type tasksLoadedMsg struct {
 
 func (a *App) loadIndexCmd() tea.Cmd {
 	b, epoch := a.backend, a.epoch
+	oneLine, oneLineWrites := a.prefs.OneLineEnabled, a.oneLineWrites
+	var lastJournal *oneLineJournal
+	if a.idx != nil && a.idx.oneLine != nil {
+		last := *a.idx.oneLine
+		last.notes = maps.Clone(last.notes)
+		lastJournal = &last
+	}
 	return func() tea.Msg {
 		ctx := context.Background()
 		idx := &index{byPath: map[string]vault.NoteMeta{}}
@@ -75,8 +87,17 @@ func (a *App) loadIndexCmd() tea.Cmd {
 		idx.primary = desc.PrimaryNotesLocation
 		idx.tags = countTags(notes, settings.TemplateFolder)
 		idx.search = search.Index(notes)
+		if oneLine {
+			dir := dirFor(vault.FolderInbox, settings.OneLinePath(), idx.primary == vault.PrimaryNotesRoot, settings.SystemFolderPaths)
+			idx.oneLine = loadOneLineJournal(ctx, b, idx, dir, lastJournal)
+			if !idx.oneLine.canRename {
+				// A server that drops the setting may still hold one from
+				// another version, and it would name a folder nobody uses.
+				idx.settings.OneLineFolder = ""
+			}
+		}
 		idx.loadedAt = time.Now()
-		return indexLoadedMsg{epoch: epoch, idx: idx}
+		return indexLoadedMsg{epoch: epoch, idx: idx, oneLineWrites: oneLineWrites}
 	}
 }
 
@@ -172,10 +193,14 @@ func (a *App) folderLabel(folder vault.NoteFolder) string {
 
 // relDirFor is the vault-relative directory of a bucket subpath.
 func (a *App) relDirFor(folder vault.NoteFolder, subpath string) string {
+	return dirFor(folder, subpath, a.primaryAtRoot(), a.folderPaths())
+}
+
+func dirFor(folder vault.NoteFolder, subpath string, primaryAtRoot bool, folderPaths map[string]string) string {
 	sub := strings.Trim(subpath, "/")
 	top := ""
-	if !(folder == vault.FolderInbox && a.primaryAtRoot()) {
-		top = vault.ResolveFolderPath(folder, a.folderPaths())
+	if !(folder == vault.FolderInbox && primaryAtRoot) {
+		top = vault.ResolveFolderPath(folder, folderPaths)
 	}
 	switch {
 	case top == "":
