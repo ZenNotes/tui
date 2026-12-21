@@ -3,6 +3,7 @@ package vault
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,9 +19,11 @@ import (
 //
 // The time is when the line was first written, and is there only for a line
 // written on its own day. The place is whatever the writer calls where they
-// were. Everything in the note that is not one of these bullets is left
-// exactly as it is. testdata/one-line.json is the contract all the apps run:
-// change the rules in every one of them together.
+// were. A line whose own text opens that way in brackets (`(14:30) dentist`)
+// is kept with a Markdown backslash before them. Everything in the note that is
+// not one of these bullets (a heading, what the user wrote under a day, a code
+// block) is left exactly as it is. testdata/one-line.json is the contract all
+// the apps run: change the rules in every one of them together.
 
 // OneLineDefaultFolder holds the year notes, inside the main notes area, until
 // the user names it something else. The folder's name is the journal's name.
@@ -31,19 +34,29 @@ const (
 	oneLineNameMax  = 64
 )
 
-// jsSpace is what JavaScript's \s matches, which is wider than Go's; the last
-// group spells out what its dot leaves out.
-const jsSpace = `[\t\n\v\f\r\p{Z}\x{feff}]`
+// jsSpace is what JavaScript's \s matches, which is wider than Go's, and jsDot
+// what its dot does, which is narrower.
+const (
+	jsSpace     = `\t\n\v\f\r\p{Z}\x{feff}`
+	jsDot       = `[^\n\r\x{2028}\x{2029}]`
+	oneLineTime = `(?:[01]\d|2[0-3]):[0-5]\d`
+)
 
 var (
-	oneLineEntry = regexp.MustCompile(`^` + jsSpace + `*[-*+] (\d{4}-\d{2}-\d{2})` +
-		`(?:[ \t]+\((?:((?:[01]\d|2[0-3]):[0-5]\d)(?: @ ([^()]+))?|@ ([^()]+))\))?` +
-		`(?:[ \t]+([^\n\r\x{2028}\x{2029}]*))?$`)
-	oneLineSpaces    = regexp.MustCompile(jsSpace + `+`)
-	oneLineBrackets  = regexp.MustCompile(`[()\t\n\v\f\r\p{Z}\x{feff}]+`)
+	oneLineEntry = regexp.MustCompile(`^([` + jsSpace + `]*[-*+]) (\d{4}-\d{2}-\d{2})` +
+		`(?:[ \t]+\((?:(` + oneLineTime + `)(?: @ ([^()]+))?|@ ([^()]+))\))?` +
+		`(?:[ \t]+(` + jsDot + `*))?$`)
+	// oneLineLikeStamp is text that opens with what would read as a stamp.
+	oneLineLikeStamp = regexp.MustCompile(`^\((?:` + oneLineTime + `(?: @ [^()]+)?|@ [^()]+)\)(?: |$)`)
+	oneLineFence     = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})(" + jsDot + "*)$")
+	oneLineIndented  = regexp.MustCompile(`^[ \t]+[^` + jsSpace + `]`)
+	oneLineEnd       = regexp.MustCompile(`\r?\n[` + jsSpace + `]*$`)
+	oneLineSpaces    = regexp.MustCompile(`[` + jsSpace + `]+`)
+	oneLineBrackets  = regexp.MustCompile(`[()` + jsSpace + `]+`)
 	oneLineNameChars = regexp.MustCompile(`[\x00-\x1f\x7f<>:"/\\|?*]+`)
-	oneLineBreaks    = regexp.MustCompile(`\r?\n`)
 	oneLineFile      = regexp.MustCompile(`(?i)^(\d{4})\.md$`)
+	// oneLineDevice is a name Windows keeps, with or without an extension.
+	oneLineDevice = regexp.MustCompile(`(?i)^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)`)
 )
 
 // OneLineStamp is when (`HH:MM`) and where a line was written, as far as it
@@ -52,13 +65,13 @@ type OneLineStamp struct {
 	Time, Place string
 }
 
-// OneLineDay parses a `YYYY-MM-DD` as local midnight; ok is false for a day
-// that does not exist.
+// OneLineDay parses a `YYYY-MM-DD`; ok is false for a day that does not exist.
+// The time is in UTC, where every day has a midnight to count from.
 func OneLineDay(iso string) (day time.Time, ok bool) {
 	if len(iso) != len("2006-01-02") {
 		return time.Time{}, false
 	}
-	day, err := time.ParseInLocation("2006-01-02", iso, time.Local)
+	day, err := time.Parse("2006-01-02", iso)
 	return day, err == nil && day.Year() >= 100
 }
 
@@ -90,11 +103,15 @@ func NormalizeOneLinePlace(place string) string {
 }
 
 // NormalizeOneLineName is a name the journal's folder can have on every
-// system, or "" when nothing usable was typed.
+// system, or "" for one that no cleaning up makes usable.
 func NormalizeOneLineName(name string) string {
 	cleaned := oneLineNameChars.ReplaceAllString(name, " ")
 	cleaned = strings.TrimLeft(oneLineSpaces.ReplaceAllString(cleaned, " "), ". ")
-	return strings.TrimRight(firstRunes(cleaned, oneLineNameMax), ". ")
+	usable := strings.TrimRight(firstRunes(cleaned, oneLineNameMax), ". ")
+	if oneLineDevice.MatchString(usable) {
+		return ""
+	}
+	return usable
 }
 
 func firstRunes(s string, n int) string {
@@ -131,17 +148,31 @@ func oneLineFolderOf(raw map[string]any) string {
 	return normalizeOneLineFolder(stringOf(mapOf(raw["oneLine"])["folder"]))
 }
 
-// OneLinePath is the journal's folder inside the main notes area.
-func (s VaultSettings) OneLinePath() string {
-	if s.OneLineFolder == "" {
+// OneLineFolderTaken says whether a folder in the main notes area is really
+// another one: with the notes at the top of the vault, a journal called Trash
+// would be the trash.
+func (s VaultSettings) OneLineFolderTaken(folder string, primary PrimaryNotesLocation) bool {
+	if primary != PrimaryNotesRoot {
+		return false
+	}
+	top, _, _ := strings.Cut(folder, "/")
+	_, system := SystemFolderForDirName(top, s.SystemFolderPaths)
+	_, reserved := reservedFolderPathNames[strings.ToLower(top)]
+	return system || reserved
+}
+
+// OneLinePath is the journal's folder inside the main notes area, which primary
+// says the place of.
+func (s VaultSettings) OneLinePath(primary PrimaryNotesLocation) string {
+	if s.OneLineFolder == "" || s.OneLineFolderTaken(s.OneLineFolder, primary) {
 		return OneLineDefaultFolder
 	}
 	return s.OneLineFolder
 }
 
 // OneLineName is what the journal is called: its folder's own name.
-func (s VaultSettings) OneLineName() string {
-	path := s.OneLinePath()
+func (s VaultSettings) OneLineName(primary PrimaryNotesLocation) string {
+	path := s.OneLinePath(primary)
 	return path[strings.LastIndex(path, "/")+1:]
 }
 
@@ -168,33 +199,87 @@ func SetOneLineFolder(raw map[string]any, folder string) {
 // the main notes area: the journal follows its folder, the default one
 // included. A folder renamed in another area is not followed.
 func rewriteOneLineForRename(setting string, area NoteFolder, oldSub, newSub string) string {
-	folder := VaultSettings{OneLineFolder: setting}.OneLinePath()
 	if area != FolderInbox || oldSub == "" || newSub == "" {
 		return setting
 	}
-	if folder != oldSub && !strings.HasPrefix(folder, oldSub+"/") {
+	folder := setting
+	if folder == "" {
+		folder = OneLineDefaultFolder
+	}
+	// Without case, as the folder itself is found, and by code point: a letter
+	// and its other case need not take as many bytes.
+	runes, old := []rune(folder), []rune(oldSub)
+	if len(runes) < len(old) || jsLower(string(runes[:len(old)])) != jsLower(oldSub) {
 		return setting
 	}
-	return normalizeOneLineFolder(newSub + folder[len(oldSub):])
+	rest := string(runes[len(old):])
+	if rest != "" && rest[0] != '/' {
+		return setting
+	}
+	return normalizeOneLineFolder(newSub + rest)
 }
+
+// jsLower is JavaScript's toLowerCase, which keeps the dot of a capital İ: a
+// disk that ignores case tells İx from ix as well.
+func jsLower(s string) string { return strings.ToLower(strings.ReplaceAll(s, "İ", "i\u0307")) }
 
 type oneLineFound struct {
 	OneLineStamp
-	iso, text string
+	// bullet is the bullet as it is written, with its indent.
+	bullet, iso, text string
 }
 
-func oneLineEntryOf(line string, year int) (oneLineFound, bool) {
-	m := oneLineEntry.FindStringSubmatch(line)
-	if m == nil || oneLineYear(m[1]) != year {
-		return oneLineFound{}, false
+func oneLineEntryOf(line string, year int) *oneLineFound {
+	m := oneLineEntry.FindStringSubmatch(strings.TrimSuffix(line, "\r"))
+	if m == nil || oneLineYear(m[2]) != year {
+		return nil
 	}
-	if _, ok := OneLineDay(m[1]); !ok {
-		return oneLineFound{}, false
+	if _, ok := OneLineDay(m[2]); !ok {
+		return nil
 	}
-	// Only one of the two groups can have matched.
-	stamp := OneLineStamp{Time: m[2], Place: NormalizeOneLinePlace(m[3] + m[4])}
-	return oneLineFound{OneLineStamp: stamp, iso: m[1], text: NormalizeOneLine(m[5])}, true
+	// Only one of the two place groups can have matched.
+	stamp := OneLineStamp{Time: m[3], Place: NormalizeOneLinePlace(m[4] + m[5])}
+	text := NormalizeOneLine(m[6])
+	if own, escaped := strings.CutPrefix(text, `\`); escaped && stamp == (OneLineStamp{}) && oneLineLikeStamp.MatchString(own) {
+		text = own
+	}
+	return &oneLineFound{OneLineStamp: stamp, bullet: m[1], iso: m[2], text: text}
 }
+
+// oneLineEntries is what each line of a note says, nil for one that is not a
+// day's: a bullet in a code block is code. A block that is never closed is not
+// taken for one, so a stray fence cannot hide the days under it.
+func oneLineEntries(lines []string, year int) []*oneLineFound {
+	entries := make([]*oneLineFound, len(lines))
+	for i, line := range lines {
+		entries[i] = oneLineEntryOf(line, year)
+	}
+	for i := 0; i < len(lines); i++ {
+		if end := oneLineFenceEnd(lines, i); end > i {
+			clear(entries[i:end])
+			i = end
+		}
+	}
+	return entries
+}
+
+// oneLineFenceEnd is the line closing the code block that opens at line at, -1
+// when none opens there or it is never closed.
+func oneLineFenceEnd(lines []string, at int) int {
+	open := oneLineFence.FindStringSubmatch(strings.TrimSuffix(lines[at], "\r"))
+	if open == nil || open[1][0] == '`' && strings.Contains(open[2], "`") {
+		return -1
+	}
+	for i := at + 1; i < len(lines); i++ {
+		end := oneLineFence.FindStringSubmatch(strings.TrimSuffix(lines[i], "\r"))
+		if end != nil && strings.HasPrefix(end[1], open[1]) && isJSBlank(end[2]) {
+			return i
+		}
+	}
+	return -1
+}
+
+func isJSBlank(s string) bool { return strings.TrimFunc(s, isJSWhitespace) == "" }
 
 // ParseOneLines reads the days written in a year note, and when and where for
 // the days that say. A day that appears twice (two devices, each offline, each
@@ -202,9 +287,8 @@ func oneLineEntryOf(line string, year int) (oneLineFound, bool) {
 // and the next edit keeps both.
 func ParseOneLines(body string, year int) (days map[string]string, stamps map[string]OneLineStamp) {
 	days, stamps = map[string]string{}, map[string]OneLineStamp{}
-	for _, line := range oneLineBreaks.Split(body, -1) {
-		entry, ok := oneLineEntryOf(line, year)
-		if !ok || entry.text == "" {
+	for _, entry := range oneLineEntries(strings.Split(body, "\n"), year) {
+		if entry == nil || entry.text == "" {
 			continue
 		}
 		if before := days[entry.iso]; before != "" {
@@ -229,77 +313,120 @@ func firstStamp(a, b OneLineStamp) OneLineStamp {
 	return a
 }
 
-// SetOneLine writes one day into a year note, in date order. Empty text takes
-// the day out. clock goes on a new line only: changing a line later keeps the
-// time it was written, and does not make one up for a line that never had one.
-// place replaces the line's place, or leaves it alone when it is nil.
-func SetOneLine(body, iso, text, clock string, place *string) string {
-	year := oneLineYear(iso)
-	eol := "\n"
-	if strings.Contains(body, "\r\n") {
-		eol = "\r\n"
-	}
-	lines := oneLineBreaks.Split(body, -1)
-	entry := NormalizeOneLine(text)
-	own := map[int]bool{}
-	first, before, after := -1, -1, -1
-	stamp := OneLineStamp{}
-	for i, line := range lines {
-		found, ok := oneLineEntryOf(line, year)
-		switch {
-		case !ok:
-		case found.iso == iso:
-			if first < 0 {
-				first = i
-			}
-			own[i] = true
-			stamp = firstStamp(stamp, found.OneLineStamp)
-		case found.iso < iso:
-			before = i
-		case after < 0:
-			after = i
+// oneLineDayEnd is the line after a day's own: past what the user wrote under it.
+func oneLineDayEnd(lines []string, entries []*oneLineFound, at int) int {
+	end := at + 1
+	for i := end; i < len(lines) && entries[i] == nil; i++ {
+		if oneLineIndented.MatchString(lines[i]) {
+			end = i + 1
+		} else if !isJSBlank(lines[i]) {
+			break
 		}
 	}
-	if first < 0 {
+	return end
+}
+
+// SetOneLine writes one day into a year note, in date order, whichever way the
+// note runs. Empty text takes the day out, down to its date if there is more
+// under it. clock goes on a new line only: changing a line later keeps the time
+// it was written, and does not make one up for a line that never had one. place
+// replaces the line's place, or leaves it alone when it is nil.
+func SetOneLine(body, iso, text, clock string, place *string) string {
+	lines := strings.Split(body, "\n")
+	entries := oneLineEntries(lines, oneLineYear(iso))
+	entry := NormalizeOneLine(text)
+	var own, others []int
+	stamp := OneLineStamp{}
+	for i, found := range entries {
+		switch {
+		case found == nil:
+		case found.iso == iso:
+			own = append(own, i)
+			stamp = firstStamp(stamp, found.OneLineStamp)
+		default:
+			others = append(others, i)
+		}
+	}
+	if len(own) == 0 {
 		stamp.Time = clock
 	}
 	if place != nil {
 		stamp.Place = NormalizeOneLinePlace(*place)
 	}
-	written := ""
-	if entry != "" {
-		written = "- " + iso + " " + stamp.prefix() + entry
+	said := stamp.prefix() + entry
+	if stamp == (OneLineStamp{}) && oneLineLikeStamp.MatchString(entry) {
+		said = `\` + entry
 	}
-	if first >= 0 {
-		next := make([]string, 0, len(lines))
+	// ending is the line ending of one line, which a line going by it takes.
+	ending := func(i int) string {
+		if strings.HasSuffix(lines[i], "\r") {
+			return "\r"
+		}
+		return ""
+	}
+	written := func(by int) string { return entries[by].bullet + " " + iso + " " + said + ending(by) }
+
+	if len(own) > 0 {
+		kept := make([]string, 0, len(lines))
 		for i, line := range lines {
-			if !own[i] {
-				next = append(next, line)
-			} else if i == first && written != "" {
-				next = append(next, written)
+			switch {
+			case entries[i] == nil || entries[i].iso != iso:
+				kept = append(kept, line)
+			case i == own[0] && entry != "":
+				kept = append(kept, written(i))
+			// What is under a day that goes would end up under the one before
+			// it, so that day keeps its date.
+			case oneLineDayEnd(lines, entries, i) > i+1:
+				kept = append(kept, entries[i].bullet+" "+iso+ending(i))
 			}
 		}
-		return strings.Join(next, eol)
+		next := strings.Join(kept, "\n")
+		if !strings.HasSuffix(body, "\r") {
+			// With the last line gone, half of the ending before it would be left.
+			next = strings.TrimSuffix(next, "\r")
+		}
+		return next
 	}
-	if written == "" {
+	if entry == "" {
 		return body
 	}
-	insertAt := func(i int) { lines = append(lines[:i], append([]string{written}, lines[i:]...)...) }
-	switch {
-	case before >= 0:
-		insertAt(before + 1)
-	case after >= 0:
-		insertAt(after)
-	default:
-		for len(lines) > 0 && strings.TrimFunc(lines[len(lines)-1], isJSWhitespace) == "" {
-			lines = lines[:len(lines)-1]
+	if len(others) == 0 {
+		eol := "\n"
+		if strings.Contains(body, "\r\n") {
+			eol = "\r\n"
 		}
-		if len(lines) > 0 {
-			lines = append(lines, "")
+		kept := ""
+		if !isJSBlank(body) {
+			kept = oneLineEnd.ReplaceAllString(body, "") + eol + eol
 		}
-		lines = append(lines, written, "")
+		return kept + "- " + iso + " " + said + eol
 	}
-	return strings.Join(lines, eol)
+	// The line goes before next, or after the day after.
+	next, after := -1, others[len(others)-1]
+	if entries[others[0]].iso > entries[after].iso { // newest first
+		for _, i := range others {
+			if entries[i].iso < iso {
+				next = i
+				break
+			}
+		}
+	} else {
+		next = others[0]
+		for _, i := range others {
+			if entries[i].iso < iso {
+				next, after = -1, i
+			}
+		}
+	}
+	if next >= 0 {
+		return strings.Join(slices.Insert(lines, next, written(next)), "\n")
+	}
+	at, line := oneLineDayEnd(lines, entries, after), written(after)
+	// A last line with nothing after it has no ending of its own to copy.
+	if at == len(lines) && strings.Contains(body, "\r\n") && !strings.HasSuffix(lines[at-1], "\r") {
+		lines[at-1] += "\r"
+	}
+	return strings.Join(slices.Insert(lines, at, line), "\n")
 }
 
 func (s OneLineStamp) prefix() string {
@@ -326,6 +453,20 @@ func MergeOneLine(current, previous, next string) string {
 		return stored
 	}
 	return stored + " " + wanted
+}
+
+// RebaseOneLine is what was typed while a save was out, on top of what that save
+// stored. It stored more than it was sent when the note had moved on; the newer
+// text was typed without seeing that part, and gets it too.
+func RebaseOneLine(sent, stored, typed string) string {
+	line := NormalizeOneLine(sent)
+	if stored == line || line != "" && !strings.HasSuffix(stored, " "+line) {
+		return typed
+	}
+	if line == "" {
+		return stored + " " + typed
+	}
+	return strings.TrimSuffix(stored, line) + typed
 }
 
 // OneLineOrder is every written day, newest first: the order lines are read in.

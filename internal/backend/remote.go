@@ -345,6 +345,11 @@ func (r *Remote) UpdateVaultSettings(ctx context.Context, patch func(raw map[str
 		raw = map[string]any{}
 	}
 	patch(raw)
+	// A server keeps the journal's name when the key is left out, so the default
+	// one is said too.
+	if _, ok := raw["oneLine"]; !ok {
+		raw["oneLine"] = map[string]any{}
+	}
 	_, err = r.client.SetVaultSettings(ctx, raw)
 	return err
 }

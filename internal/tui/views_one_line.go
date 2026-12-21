@@ -1,9 +1,11 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"io/fs"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -69,6 +71,12 @@ type oneLineView struct {
 	sources map[string]oneLineSource
 
 	pending map[string]*oneLineDraft
+	// out is the write on its way: there is one at a time. again is set when
+	// a line became due behind it, and tried holds the days the round is done
+	// with.
+	out   *oneLineWrite
+	again bool
+	tried map[string]bool
 	// failed is the day whose line could not be written, and why.
 	failed    string
 	failedErr error
@@ -85,6 +93,12 @@ type oneLineView struct {
 	// writing hides everything but the date and the line, from the first key
 	// typed until the line is finished.
 	writing bool
+	// lookSaving is set when Look back was opened with a line still being saved,
+	// at the day lookedAt.
+	lookSaving bool
+	lookedAt   string
+	// settling is set from Enter or Esc until the line is saved.
+	settling bool
 	// wanted takes the line as soon as the vault has loaded.
 	wanted bool
 	origin oneLineOrigin
@@ -102,7 +116,7 @@ type oneLineSource struct {
 
 func newOneLineView() *oneLineView {
 	today := oneLineNow().Format(isoDate)
-	return &oneLineView{name: vault.OneLineDefaultFolder, today: today, day: today, pending: map[string]*oneLineDraft{}}
+	return &oneLineView{name: vault.OneLineDefaultFolder, today: today, day: today, pending: map[string]*oneLineDraft{}, tried: map[string]bool{}}
 }
 
 func (v *oneLineView) title() string { return v.name }
@@ -288,15 +302,16 @@ func (v *oneLineView) takeToday() {
 	}
 }
 
-// goTo shows a day's page, never one still to come. A line that could not be
+// goTo shows a day's page, but none still to come: only one that has a line,
+// written in a time zone ahead of this one. A line that could not be
 // written is kept, and every page says so.
 func (v *oneLineView) goTo(a *App, iso string) bool {
 	v.today = oneLineNow().Format(isoDate)
-	if iso > v.today {
+	if iso > v.today && v.days[iso] == "" {
 		return false
 	}
-	_ = v.finish(a)
-	v.at, v.day, v.origin, v.wanted = "", iso, oneLineFromDay, false
+	v.finish(a)
+	v.at, v.day, v.origin, v.wanted, v.lookSaving = "", iso, oneLineFromDay, false, false
 	return true
 }
 
@@ -334,8 +349,15 @@ func (v *oneLineView) edit(a *App, iso string) {
 }
 
 func (v *oneLineView) lookBack(a *App) {
-	_ = v.finish(a)
-	if v.origin, v.wanted = oneLineFromDay, false; len(v.order) > 0 {
+	v.finish(a)
+	v.origin, v.wanted = oneLineFromDay, false
+	v.showLookBack()
+	// The line just finished joins the list when it is saved.
+	v.lookSaving, v.lookedAt = v.out != nil, v.at
+}
+
+func (v *oneLineView) showLookBack() {
+	if len(v.order) > 0 {
 		v.at = vault.OneLineLookBackFrom(v.order, v.day)
 	}
 }
@@ -374,84 +396,181 @@ func (v *oneLineView) typed(a *App) {
 	if place := v.place.String(); v.placeTyped || d.before == "" {
 		d.place = &place
 	}
-	v.writing, v.retries = true, 0
+	v.writing, v.settling, v.retries = true, false, 0
 	v.saveSeq++
 	a.queueOneLineSave(v.saveSeq, oneLineAutosave)
 }
 
-// save writes every unsaved line. Until the line is finished an empty one is
-// left alone: it is being typed again, not taken out.
-func (v *oneLineView) save(a *App, finished bool) error {
-	isos := []string{}
-	for iso := range v.pending {
-		isos = append(isos, iso)
+// save starts a round of writing every unsaved line, one at a time and off the
+// Update loop. What is typed meanwhile stays, on top of what was stored.
+func (v *oneLineView) save(a *App) {
+	if v.out != nil {
+		v.again = true
+		return
 	}
-	sort.Strings(isos)
-	v.failed, v.failedErr = "", nil
-	for _, iso := range isos {
+	clear(v.tried)
+	v.proceed(a)
+}
+
+// proceed writes the next line, or ends the round when there is none.
+func (v *oneLineView) proceed(a *App) {
+	finished := v.field == oneLineNoField || v.settling
+	if v.start(a, finished) {
+		return
+	}
+	v.rest(a, finished)
+	if v.failedErr != nil && v.retries == 1 && !a.oneLineFocused() {
+		a.notifyError(v.failure(v.failedErr))
+	}
+}
+
+// flush writes every unsaved line and waits for it.
+func (v *oneLineView) flush(a *App) error {
+	if v.again = v.out != nil; !v.again {
+		clear(v.tried)
+	}
+	for v.out != nil || v.start(a, true) {
+		v.take(a)
+	}
+	v.rest(a, true)
+	return v.failedErr
+}
+
+// start sends one unsaved line on its way, and is false when this round has
+// none left. Until the line is finished an empty one is left alone: it is being
+// typed again, not taken out.
+func (v *oneLineView) start(a *App, finished bool) bool {
+	for _, iso := range slices.Sorted(maps.Keys(v.pending)) {
 		d := v.pending[iso]
-		text := vault.NormalizeOneLine(d.text)
-		if text == "" && !finished && iso == v.day {
+		empty := vault.NormalizeOneLine(d.text) == ""
+		if v.tried[iso] || empty && !finished && iso == v.day {
 			continue
 		}
-		if text == "" && v.days[iso] == "" {
-			delete(v.pending, iso)
+		if empty && v.days[iso] == "" {
+			v.saved(iso)
 			continue
 		}
-		stored, err := a.writeOneLine(iso, d.before, d.text, d.clock, d.place)
+		w, err := a.newOneLineWrite(iso, *d)
 		if err != nil {
-			v.failed, v.failedErr = iso, err
+			v.notSaved(iso, err)
 			continue
 		}
-		delete(v.pending, iso)
-		v.unlisted = true
-		if iso == v.day && v.field != oneLineNoField && stored != text {
+		v.out = w
+		go func() {
+			w.result = w.run(context.Background())
+			close(w.done)
+		}()
+		a.queue(func() tea.Msg {
+			<-w.done
+			return oneLineSavedMsg{w}
+		})
+		return true
+	}
+	return false
+}
+
+// take settles the write that is out, waiting for it when it is not done.
+func (v *oneLineView) take(a *App) {
+	w := v.out
+	<-w.done
+	again := v.again
+	v.out, v.again = nil, false
+	a.takeOneLineWrite(w)
+	if w.result.err != nil {
+		v.notSaved(w.iso, w.result.err)
+		return
+	}
+	v.unlisted = true
+	d, stored := v.pending[w.iso], w.result.stored
+	if d.text == w.draft.text && samePlace(d.place, w.draft.place) {
+		v.saved(w.iso)
+		if w.iso == v.day && v.field != oneLineNoField && stored != vault.NormalizeOneLine(d.text) {
 			v.line = newTextInput(stored)
 		}
+		return
 	}
+	text := vault.RebaseOneLine(w.draft.text, stored, d.text)
+	if w.iso == v.day && v.field != oneLineNoField {
+		added := len([]rune(text)) - len(v.line.runes)
+		v.line = textInput{runes: []rune(text), cursor: v.line.cursor + added}
+	}
+	d.before, d.text = stored, text
+	// Taken out and typed again: a new line, with a time of its own.
+	if now := oneLineNow(); stored == "" && d.clock == "" && now.Format(isoDate) == w.iso {
+		d.clock = now.Format("15:04")
+	}
+	if v.failed == w.iso {
+		v.failed, v.failedErr = "", nil
+	}
+	// The newer text has a pause of its own to wait for, or is already due.
+	v.tried[w.iso] = !again
+}
+
+func samePlace(a, b *string) bool { return a == b || a != nil && b != nil && *a == *b }
+
+func (v *oneLineView) saved(iso string) {
+	delete(v.pending, iso)
+	if v.failed == iso {
+		v.failed, v.failedErr = "", nil
+	}
+}
+
+func (v *oneLineView) notSaved(iso string, err error) {
+	v.failed, v.failedErr, v.tried[iso] = iso, err, true
+}
+
+// rest ends a round: what failed is tried again later, and a finished line
+// takes its place in the list.
+func (v *oneLineView) rest(a *App, finished bool) {
 	v.sync(a)
 	if v.failedErr != nil {
+		v.settling = false
 		v.saveSeq++
 		a.queueOneLineSave(v.saveSeq, min(oneLineRetry<<min(v.retries, 4), oneLineRetryMax))
 		v.retries++
-		return v.failedErr
+		return
 	}
 	v.retries = 0
+	if v.lookSaving && v.at == v.lookedAt {
+		v.showLookBack()
+	}
+	v.lookSaving = false
 	if finished && v.unlisted {
 		v.unlisted = false
 		a.refreshIndex()
 	}
-	return nil
+	if v.settling {
+		v.settled(a)
+	}
 }
 
 // autosave is a timer started by a key or a failed write. Only the latest
 // one counts.
 func (v *oneLineView) autosave(a *App, seq int) {
 	if seq == v.saveSeq {
-		_ = v.save(a, v.field == oneLineNoField)
+		v.save(a)
 	}
 }
 
 // finish ends the typing and saves it, without going anywhere.
-func (v *oneLineView) finish(a *App) error {
-	v.writing = false
-	err := v.save(a, true)
-	v.field = oneLineNoField
-	return err
+func (v *oneLineView) finish(a *App) {
+	v.writing, v.settling, v.field = false, false, oneLineNoField
+	v.save(a)
 }
 
-// settle is Enter or Esc: the line is done, and takes its place in the list.
-// With keep, a line that could not be written stays in the field.
+// settle is Enter or Esc: the line is done, and takes its place in the list
+// once it is saved. With keep, the field stays open until then.
 func (v *oneLineView) settle(a *App, keep bool) {
-	field, line, place, typed := v.field, v.line, v.place, v.placeTyped
-	if v.finish(a) != nil {
-		if keep {
-			v.field, v.line, v.place, v.placeTyped = field, line, place, typed
-		}
-		return
+	if !keep {
+		v.writing, v.field = false, oneLineNoField
 	}
+	v.settling = true
+	v.save(a)
+}
+
+func (v *oneLineView) settled(a *App) {
 	origin := v.origin
-	v.origin = oneLineFromDay
+	v.writing, v.settling, v.field, v.origin = false, false, oneLineNoField, oneLineFromDay
 	switch origin {
 	case oneLineFromLookBack:
 		v.at = vault.OneLineLookBackFrom(v.order, v.day)
@@ -817,7 +936,7 @@ func (v *oneLineView) agoLabel(iso string) string {
 		return "Today"
 	case iso == shiftIso(v.today, -1):
 		return "Yesterday"
-	case iso > shiftIso(v.today, -7):
+	case iso < v.today && iso > shiftIso(v.today, -7):
 		return day.Format("Monday")
 	case iso[:4] == v.today[:4]:
 		return day.Format("Jan 2")

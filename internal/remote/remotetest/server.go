@@ -36,6 +36,8 @@ type Server struct {
 	// BeforeWrite runs before each write is applied, for a test to land a save
 	// from another device in between a read and a write (with Set).
 	BeforeWrite func(path string)
+	// Answer sees every request first and returns true when it has answered it.
+	Answer func(w http.ResponseWriter, r *http.Request) bool
 
 	mu     sync.Mutex
 	notes  map[string]string
@@ -115,6 +117,9 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	if s.Answer != nil && s.Answer(w, r) {
+		return
+	}
 	switch r.URL.Path {
 	case "/api/capabilities":
 		writeJSON(w, map[string]any{"version": "test", "supportsConditionalNoteWrites": s.Conditional, "supportsSymlinkMarks": true})

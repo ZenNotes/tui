@@ -224,12 +224,12 @@ func (a *App) switchTarget(target backend.Target) {
 		a.notifyError(errUnsavedEdits.Error())
 		return
 	}
-	if err := a.saveAllBuffers(); err != nil {
-		a.notifyError("Save failed: " + err.Error())
-		return
-	}
 	if err := a.flushOneLine(); err != nil {
 		a.notifyError(a.oneLine.failure(err))
+		return
+	}
+	if err := a.saveAllBuffers(); err != nil {
+		a.notifyError("Save failed: " + err.Error())
 		return
 	}
 	// A server is checked before anything is torn down, so a wrong URL or

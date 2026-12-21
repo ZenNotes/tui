@@ -561,6 +561,12 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.oneLine.autosave(a, m.seq)
 		}
 		return a, a.flush()
+	case oneLineSavedMsg:
+		if a.oneLine != nil && a.oneLine.out == m.write {
+			a.oneLine.take(a)
+			a.oneLine.proceed(a)
+		}
+		return a, a.flush()
 	case sessionSaveMsg:
 		a.sessionArmed = false
 		if a.sessionDirty {

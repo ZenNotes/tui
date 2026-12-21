@@ -17,6 +17,7 @@ import (
 	"github.com/ZenNotes/tui/internal/remote"
 	"github.com/ZenNotes/tui/internal/termsafe"
 	"github.com/ZenNotes/tui/internal/vault"
+	"github.com/ZenNotes/tui/internal/vim"
 )
 
 // One line a day keeps a journal of one line per day, a note per year. This
@@ -30,7 +31,8 @@ const isoDate = "2006-01-02"
 
 // oneLineJournal is what the index knows of the journal: the text of each
 // year note, by path, and whether whoever keeps the vault's settings keeps
-// the journal's folder too, so that it can be renamed.
+// the journal's folder too, so that it can be renamed. A server that could not
+// be asked is asked again at the next load.
 type oneLineJournal struct {
 	notes      map[string]oneLineNote
 	canRename  bool
@@ -42,6 +44,10 @@ type oneLineNote struct {
 	body    string
 	err     error
 }
+
+// dropsName is true for a server known to drop the journal's folder. It may
+// still hold one from another version, and that names a folder nobody uses.
+func (j *oneLineJournal) dropsName() bool { return j != nil && j.knowRename && !j.canRename }
 
 // loadOneLineJournal reads the year notes that changed since the last load.
 // It runs on the index's goroutine and touches nothing but its arguments.
@@ -86,7 +92,7 @@ func (a *App) oneLineName() string {
 	if a.idx == nil {
 		return vault.OneLineDefaultFolder
 	}
-	return termsafe.Line(a.idx.settings.OneLineName())
+	return termsafe.Line(a.idx.settings.OneLineName(a.idx.primary))
 }
 
 // oneLineTitle is the name inside a command's title, which is in title case
@@ -99,7 +105,7 @@ func (a *App) oneLineTitle() string {
 }
 
 func (a *App) oneLineDir() string {
-	return a.relDirFor(vault.FolderInbox, a.idx.settings.OneLinePath())
+	return a.relDirFor(vault.FolderInbox, a.idx.settings.OneLinePath(a.idx.primary))
 }
 
 func (a *App) oneLineYearPath(year int) string {
@@ -140,63 +146,179 @@ func noteMissing(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || remote.StatusOf(err) == http.StatusNotFound
 }
 
-// writeOneLine puts one day into its year note through the same path every
-// other note change takes, and says what the day holds now. before is the line
-// the writer was looking at: a different one in the note is kept as well.
-func (a *App) writeOneLine(iso, before, text, clock string, place *string) (string, error) {
+// oneLineWrite is one day on its way into its year note, with all it needs from
+// the app, so that the write itself can run off the Update loop.
+type oneLineWrite struct {
+	backend backend.Backend
+	iso     string
+	year    int
+	draft   oneLineDraft
+	// rel is the year note, dir its folder and sub the same as CreateNote wants it.
+	rel, dir, sub string
+	// buf is the note's buffer when a tab has it open, open its text and saved
+	// what it was last saved as, which differ when it is dirty.
+	buf         *noteBuffer
+	open, saved string
+	dirty       bool
+
+	result oneLineResult
+	done   chan struct{}
+}
+
+type oneLineResult struct {
+	rel string
+	// body is the note's text now, base the one the line went into, and stored
+	// what the day holds in it.
+	body, base, stored string
+	meta               vault.NoteMeta
+	created            vault.NoteMeta
+	err                error
+}
+
+type oneLineSavedMsg struct{ write *oneLineWrite }
+
+// newOneLineWrite readies a day's draft for writing. The line the writer was
+// looking at is in it: a different one in the note is kept as well.
+func (a *App) newOneLineWrite(iso string, d oneLineDraft) (*oneLineWrite, error) {
 	day, ok := vault.OneLineDay(iso)
 	if !ok || a.idx == nil {
-		return "", errors.New("the vault is not loaded yet")
+		return nil, errors.New("the vault is not loaded yet")
 	}
-	year := day.Year()
-	rel := a.oneLineYearPath(year)
-	stored, body := "", ""
-	edit := func(current string) (string, bool) {
-		days, _ := vault.ParseOneLines(current, year)
-		stored = vault.MergeOneLine(days[iso], before, text)
-		body = vault.SetOneLine(current, iso, stored, clock, place)
-		return body, body != current
+	w := &oneLineWrite{
+		backend: a.backend, iso: iso, year: day.Year(), draft: d, rel: a.oneLineYearPath(day.Year()),
+		dir: a.oneLineDir(), sub: a.idx.settings.OneLinePath(a.idx.primary), done: make(chan struct{}),
 	}
+	if buf := a.buffers[w.rel]; buf != nil {
+		if buf.loading || buf.saving {
+			return nil, errors.New("its note is still being loaded or saved")
+		}
+		// A note that undo left blank is not written that way.
+		dirty := buf.dirty() && !buf.undoEmptied()
+		if dirty && buf.diskChanged {
+			return nil, errNoteConflict
+		}
+		w.buf, w.open, w.saved, w.dirty = buf, buf.ed.Text(), buf.savedText, dirty
+		buf.saving = true
+	}
+	return w, nil
+}
+
+// into is a note's text with the line in it, and what the day then holds.
+func (w *oneLineWrite) into(body string) (next, stored string) {
+	days, _ := vault.ParseOneLines(body, w.year)
+	stored = vault.MergeOneLine(days[w.iso], w.draft.before, w.draft.text)
+	return vault.SetOneLine(body, w.iso, stored, w.draft.clock, w.draft.place), stored
+}
+
+// run writes the line. Only a note with unsaved edits in a tab is written as
+// that tab has it; any other is read afresh, so that a change made elsewhere is
+// no conflict.
+func (w *oneLineWrite) run(ctx context.Context) (r oneLineResult) {
+	r.rel = w.rel
+	rewrite := func(kept string) {
+		r.meta, _, r.err = backend.RewriteNote(ctx, w.backend, r.rel, func(note vault.NoteContent) (string, bool, error) {
+			from := note.Body
+			if r.base = from; kept != "" {
+				from, r.base = kept, w.saved
+			}
+			r.body, r.stored = w.into(from)
+			return r.body, r.body != note.Body, nil
+		})
+	}
+	if w.dirty {
+		r.base = w.saved
+		r.body, r.stored = w.into(w.open)
+		r.meta, r.err = writeSnapshot(ctx, w.backend, w.rel, w.saved, r.body)
+	} else {
+		rewrite("")
+	}
+	if !noteMissing(r.err) {
+		return r
+	}
+	if vault.NormalizeOneLine(w.draft.text) == "" {
+		return oneLineResult{}
+	}
+	r.created, r.err = w.backend.CreateNote(ctx, vault.FolderInbox, fmt.Sprintf("%04d", w.year), w.sub, nil)
+	if r.err != nil {
+		return r
+	}
+	if _, ok := oneLineYearNote(r.created.Path, w.dir); !ok {
+		r.err = fmt.Errorf("%s could not be created", w.rel)
+		return r
+	}
+	// A note deleted elsewhere and still open comes back as the tab has it.
+	r.rel = r.created.Path
+	if w.dirty {
+		rewrite(w.open)
+	} else {
+		rewrite(w.saved)
+	}
+	return r
+}
+
+// takeOneLineWrite brings the app up to date with a finished write. After a
+// failed one the open note holds what it held before.
+func (a *App) takeOneLineWrite(w *oneLineWrite) {
+	r := w.result
 	a.oneLineWrites++
-	err := a.mutateNote(rel, edit)
-	if err != nil && noteMissing(err) {
-		if vault.NormalizeOneLine(text) == "" {
-			return "", nil
-		}
-		meta, createErr := a.backend.CreateNote(context.Background(), vault.FolderInbox, fmt.Sprintf("%04d", year), a.idx.settings.OneLinePath(), nil)
-		if createErr != nil {
-			return "", createErr
-		}
-		a.ignoreChange(meta.Path)
-		a.addNoteToIndex(meta)
-		if _, ok := oneLineYearNote(meta.Path, a.oneLineDir()); !ok {
-			return "", fmt.Errorf("%s could not be created", rel)
-		}
-		rel = meta.Path
-		err = a.mutateNote(rel, edit)
+	if w.buf != nil {
+		w.buf.saving = false
+		w.buf.diskChanged = w.buf.diskChanged || errors.Is(r.err, errNoteConflict)
 	}
-	// An open note with a conflict keeps the change but could not save it.
-	if buf := a.buffers[rel]; err == nil && buf != nil && buf.dirty() {
-		err = a.saveBuffer(buf)
+	if r.created.Path != "" {
+		a.ignoreChange(r.created.Path)
+		a.addNoteToIndex(r.created)
 	}
-	if err != nil {
-		return "", err
+	if r.err != nil || r.rel == "" {
+		return
+	}
+	buf := a.buffers[r.rel]
+	// A note opened in the meantime may show the text from before.
+	if buf == w.buf {
+		a.ignoreChange(r.rel)
 	}
 	if a.idx.oneLine == nil {
 		a.idx.oneLine = &oneLineJournal{notes: map[string]oneLineNote{}}
 	}
-	note := a.idx.oneLine.notes[rel]
-	a.idx.oneLine.notes[rel] = oneLineNote{version: note.version, body: body}
-	return stored, nil
+	a.idx.oneLine.notes[r.rel] = oneLineNote{version: a.idx.oneLine.notes[r.rel].version, body: r.body}
+	if buf == nil || buf != w.buf {
+		return
+	}
+	next, now := r.body, buf.ed.Text()
+	if now != w.open {
+		// Edited while the write was out. The line joins those edits, unless
+		// the note had also changed elsewhere, which is a conflict.
+		if r.base != w.saved {
+			buf.diskChanged = true
+			return
+		}
+		next, _ = w.into(now)
+	}
+	if vim.NormalizedText(next) != now {
+		cur := buf.ed.Cursor()
+		buf.ed.ReplaceText(next)
+		buf.ed.SetCursor(cur)
+	}
+	buf.savedText, buf.diskChanged, buf.loadErr = r.body, false, nil
+	if r.meta.Path != "" {
+		buf.meta = r.meta
+	}
+	if !buf.dirty() {
+		buf.ed.MarkSaved()
+		return
+	}
+	buf.saveAt = time.Now().Add(autosaveDelay)
+	a.armAutosave()
 }
 
 // flushOneLine writes whatever was typed and is not in its note yet. Nothing
-// that ends or replaces the vault's session goes on when it fails.
+// that ends or replaces the vault's session goes on when it fails, so it waits
+// for the write; everything else leaves it to run.
 func (a *App) flushOneLine() error {
 	if a.oneLine == nil {
 		return nil
 	}
-	return a.oneLine.save(a, true)
+	return a.oneLine.flush(a)
 }
 
 type oneLineSaveMsg struct {
@@ -247,9 +369,8 @@ func (a *App) oneLineFocused() bool {
 // leaveOneLine finishes the line when the focus has moved somewhere else.
 func (a *App) leaveOneLine() {
 	if v := a.oneLine; v != nil && v.field != oneLineNoField && !a.oneLineFocused() {
-		if err := v.finish(a); err != nil {
-			a.notifyError(v.failure(err))
-		}
+		v.retries = 0 // so that a line that fails is said here too
+		v.finish(a)
 	}
 }
 
@@ -282,7 +403,7 @@ func (a *App) renameOneLinePrompt() {
 		a.notifyError(err.Error())
 		return
 	}
-	a.askOneLineName(a.idx.settings.OneLineName(), "Its folder of notes is renamed too.")
+	a.askOneLineName(a.idx.settings.OneLineName(a.idx.primary), "Its folder of notes is renamed too.")
 }
 
 // askOneLineName asks again, with the reason, when a name cannot be used.
@@ -300,6 +421,8 @@ func (a *App) oneLineRenameRefused() error {
 		return a.errOneLineOff()
 	case a.idx == nil || a.idx.oneLine == nil:
 		return errors.New("the vault is not loaded yet")
+	case !a.idx.oneLine.knowRename:
+		return errors.New("the server did not say whether it can keep another name for " + a.oneLineName() + "; try again in a moment")
 	case !a.canRenameOneLine():
 		return errors.New("this server cannot keep another name for " + a.oneLineName())
 	}
@@ -316,39 +439,48 @@ func (a *App) renameOneLine(name string) error {
 	next := vault.OneLineDefaultFolder
 	if strings.TrimSpace(name) != "" {
 		if next = vault.NormalizeOneLineName(name); next == "" {
-			return errors.New("That name has nothing a folder can be called.")
+			return errors.New("A folder cannot have that name.")
 		}
 	}
-	sub := a.idx.settings.OneLinePath()
+	sub := a.idx.settings.OneLinePath(a.idx.primary)
 	if parent := path.Dir(sub); parent != "." {
 		next = parent + "/" + next
 	}
-	if next == sub {
+	// The folder as it is on disk, which may differ in case from the setting.
+	from := ""
+	for rel := range a.idx.oneLine.notes {
+		if _, ok := oneLineYearNote(rel, a.oneLineDir()); ok {
+			// The year note may have been created since the vault was last listed.
+			parts := strings.Split(path.Dir(rel), "/")
+			from = strings.Join(parts[len(parts)-strings.Count(sub, "/")-1:], "/")
+		}
+	}
+	for _, f := range a.idx.folders {
+		if f.Folder == vault.FolderInbox && strings.EqualFold(f.Subpath, sub) {
+			from = f.Subpath
+		}
+	}
+	if next == sub && (from == "" || from == next) {
 		return nil
 	}
-	have := false
+	if a.idx.settings.OneLineFolderTaken(next, a.idx.primary) {
+		return fmt.Errorf("%s is one of ZenNotes' own folders. Pick another name.", path.Base(next))
+	}
+	// A line on its way may be making the folder right now.
+	if err := a.flushOneLine(); err != nil {
+		return err
+	}
 	for _, f := range a.idx.folders {
-		if f.Folder != vault.FolderInbox {
-			continue
-		}
-		if f.Subpath == sub {
-			have = true
-		} else if strings.EqualFold(f.Subpath, next) && !strings.EqualFold(next, sub) {
+		if f.Folder == vault.FolderInbox && strings.EqualFold(f.Subpath, next) && !strings.EqualFold(next, sub) {
 			return fmt.Errorf("There is already a folder called %s.", path.Base(next))
 		}
 	}
-	// The year note may have been created since the vault was last listed.
-	for rel := range a.idx.oneLine.notes {
-		if _, ok := oneLineYearNote(rel, a.oneLineDir()); ok {
-			have = true
-		}
-	}
-	if have {
-		if err := a.renameFolder(vault.FolderInbox, sub, next); err != nil {
+	if from != "" {
+		if err := a.renameFolder(vault.FolderInbox, from, next); err != nil {
 			return err
 		}
 	}
-	if a.idx.settings.OneLinePath() != next {
+	if a.idx.settings.OneLinePath(a.idx.primary) != next {
 		if err := a.backend.UpdateVaultSettings(a.ctx, func(raw map[string]any) { vault.SetOneLineFolder(raw, next) }); err != nil {
 			return errors.New("The name could not be saved.")
 		}
@@ -368,7 +500,7 @@ func (a *App) reloadVaultSettings() {
 	if err != nil {
 		return
 	}
-	if a.idx.oneLine != nil && !a.idx.oneLine.canRename {
+	if a.idx.oneLine.dropsName() {
 		settings.OneLineFolder = ""
 	}
 	a.idx.settings = settings

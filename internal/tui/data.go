@@ -88,11 +88,9 @@ func (a *App) loadIndexCmd() tea.Cmd {
 		idx.tags = countTags(notes, settings.TemplateFolder)
 		idx.search = search.Index(notes)
 		if oneLine {
-			dir := dirFor(vault.FolderInbox, settings.OneLinePath(), idx.primary == vault.PrimaryNotesRoot, settings.SystemFolderPaths)
+			dir := dirFor(vault.FolderInbox, settings.OneLinePath(idx.primary), idx.primary == vault.PrimaryNotesRoot, settings.SystemFolderPaths)
 			idx.oneLine = loadOneLineJournal(ctx, b, idx, dir, lastJournal)
-			if !idx.oneLine.canRename {
-				// A server that drops the setting may still hold one from
-				// another version, and it would name a folder nobody uses.
+			if idx.oneLine.dropsName() {
 				idx.settings.OneLineFolder = ""
 			}
 		}

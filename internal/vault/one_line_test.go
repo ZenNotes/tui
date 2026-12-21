@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSharedOneLineContract(t *testing.T) {
@@ -41,6 +42,9 @@ func TestSharedOneLineContract(t *testing.T) {
 		Merge []struct {
 			ID, Current, Previous, Next, Expected string
 		} `json:"merge"`
+		Rebase []struct {
+			ID, Sent, Stored, Typed, Expected string
+		} `json:"rebase"`
 		Names []struct {
 			Typed    string  `json:"typed"`
 			Expected *string `json:"expected"`
@@ -49,6 +53,11 @@ func TestSharedOneLineContract(t *testing.T) {
 			Setting  any     `json:"setting"`
 			Expected *string `json:"expected"`
 		} `json:"folders"`
+		Taken []struct {
+			Folder   string         `json:"folder"`
+			Settings map[string]any `json:"settings"`
+			Expected bool           `json:"expected"`
+		} `json:"taken"`
 		Rename []struct {
 			ID       string     `json:"id"`
 			Folder   *string    `json:"folder"`
@@ -62,7 +71,8 @@ func TestSharedOneLineContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	if fixture.SchemaVersion != 1 || len(fixture.Read) == 0 || len(fixture.Write) == 0 || len(fixture.Merge) == 0 ||
-		len(fixture.Names) == 0 || len(fixture.Folders) == 0 || len(fixture.Rename) == 0 {
+		len(fixture.Names) == 0 || len(fixture.Folders) == 0 || len(fixture.Rename) == 0 ||
+		len(fixture.Rebase) == 0 || len(fixture.Taken) == 0 {
 		t.Fatal("unsupported or empty one-line contract fixture")
 	}
 	var provenance struct{ Sha256 string }
@@ -112,6 +122,13 @@ func TestSharedOneLineContract(t *testing.T) {
 			}
 		})
 	}
+	for _, tc := range fixture.Rebase {
+		t.Run("rebases "+tc.ID, func(t *testing.T) {
+			if got := RebaseOneLine(tc.Sent, tc.Stored, tc.Typed); got != tc.Expected {
+				t.Errorf("got %q, want %q", got, tc.Expected)
+			}
+		})
+	}
 	for _, tc := range fixture.Names {
 		if got := NormalizeOneLineName(tc.Typed); got != or(tc.Expected) {
 			t.Errorf("name %q: got %q, want %q", tc.Typed, got, or(tc.Expected))
@@ -120,6 +137,20 @@ func TestSharedOneLineContract(t *testing.T) {
 	for _, tc := range fixture.Folders {
 		if got := ParseSettings(map[string]any{"oneLine": tc.Setting}).OneLineFolder; got != or(tc.Expected) {
 			t.Errorf("setting %v: got %q, want %q", tc.Setting, got, or(tc.Expected))
+		}
+	}
+	for _, tc := range fixture.Taken {
+		tc.Settings["oneLine"] = map[string]any{"folder": tc.Folder}
+		s := ParseSettings(tc.Settings)
+		if got := s.OneLineFolderTaken(tc.Folder, s.ExplicitPrimary); got != tc.Expected {
+			t.Errorf("%s with %v taken = %v, want %v", tc.Folder, tc.Settings, got, tc.Expected)
+		}
+		want := tc.Folder
+		if tc.Expected {
+			want = OneLineDefaultFolder
+		}
+		if got := s.OneLinePath(s.ExplicitPrimary); got != want {
+			t.Errorf("%s with %v is kept in %q, want %q", tc.Folder, tc.Settings, got, want)
 		}
 	}
 	for _, tc := range fixture.Rename {
@@ -210,5 +241,30 @@ func TestRenameFolderCarriesOneLine(t *testing.T) {
 				t.Errorf("another key under oneLine was dropped: %s", raw)
 			}
 		})
+	}
+}
+
+// Midnight on 2026-09-06 does not exist in Santiago, and the day still does.
+func TestOneLineDayOnADayWithNoMidnight(t *testing.T) {
+	santiago, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Skip(err)
+	}
+	local := time.Local
+	time.Local = santiago
+	t.Cleanup(func() { time.Local = local })
+	day, ok := OneLineDay("2026-09-06")
+	if got := day.Format("2006-01-02"); !ok || got != "2026-09-06" {
+		t.Errorf("read as %s", got)
+	}
+	if got := day.AddDate(0, 0, -1).Format("2006-01-02"); got != "2026-09-05" {
+		t.Errorf("the day before is %s", got)
+	}
+}
+
+// A letter and its other case need not take as many bytes.
+func TestRewriteOneLineForRenameWithoutCase(t *testing.T) {
+	if got := rewriteOneLineForRename("K\u212a/Diary", FolderInbox, "kk", "New"); got != "New/Diary" {
+		t.Errorf("got %q", got)
 	}
 }

@@ -87,6 +87,27 @@ func readOneLine(t *testing.T, root, rel string) string {
 	return string(data)
 }
 
+// landOneLine waits for the writes that are out, as their messages would.
+func landOneLine(a *App) {
+	for a.oneLine != nil && a.oneLine.out != nil {
+		w := a.oneLine.out
+		<-w.done
+		a.Update(oneLineSavedMsg{w})
+	}
+}
+
+// doneOneLine presses a key that finishes the line and waits for its save.
+func doneOneLine(a *App, k vim.Key) {
+	a.handleKey(k)
+	landOneLine(a)
+}
+
+// pauseOneLine is the pause in typing that saves the line.
+func pauseOneLine(a *App) {
+	a.Update(oneLineSaveMsg{epoch: a.epoch, seq: a.oneLine.saveSeq})
+	landOneLine(a)
+}
+
 func oneLinePageText(a *App) string {
 	rc := a.contentRect(a.activePane)
 	return stripAnsi(a.oneLine.render(a, rc.w, rc.h, true))
@@ -134,7 +155,7 @@ func TestOneLineWritesToday(t *testing.T) {
 		t.Errorf("hint while typing: %q", hint)
 	}
 
-	a.handleKey(vim.KeyEnter)
+	doneOneLine(a, vim.KeyEnter)
 	page = oneLinePageText(a)
 	wantOneLine(t, "the finished page", page, "Today is written.", "Today       A quiet day.", "Lisbon 21:14", "Yesterday")
 	want := oneLineSample + "- 2026-12-21 (21:14 @ Lisbon) A quiet day.\n"
@@ -148,17 +169,17 @@ func TestOneLineWritesToday(t *testing.T) {
 	typeKeys(a, " Really.")
 	a.handleKey(vim.Special("tab"))
 	a.handleKey(vim.Ctrl('u'))
-	a.handleKey(vim.KeyEsc)
+	doneOneLine(a, vim.KeyEsc)
 	if got := readOneLine(t, root, oneLineYearFile); !strings.HasSuffix(got, "- 2026-12-21 (21:14) A quiet day. Really.\n") {
 		t.Fatalf("after editing:\n%s", got)
 	}
 
 	// Clearing the text takes the day out.
-	a.handleKey(vim.KeyEnter)
+	doneOneLine(a, vim.KeyEnter)
 	a.handleKey(vim.Ctrl('u'))
-	a.oneLine.autosave(a, a.oneLine.saveSeq)
+	pauseOneLine(a)
 	wantOneLine(t, "the note before finishing", readOneLine(t, root, oneLineYearFile), "2026-12-21")
-	a.handleKey(vim.KeyEnter)
+	doneOneLine(a, vim.KeyEnter)
 	if got := readOneLine(t, root, oneLineYearFile); got != oneLineSample {
 		t.Fatalf("after clearing:\n%s", got)
 	}
@@ -167,13 +188,13 @@ func TestOneLineWritesToday(t *testing.T) {
 func TestOneLineCreatesTheYearNote(t *testing.T) {
 	a, root := newOneLineApp(t, nil)
 	a.openOneLine()
-	a.handleKey(vim.KeyEnter)
+	doneOneLine(a, vim.KeyEnter)
 	if _, err := os.Stat(filepath.Join(root, "inbox", "One line a day")); !os.IsNotExist(err) {
 		t.Fatal("finishing an empty line made a folder")
 	}
-	a.handleKey(vim.KeyEnter)
+	doneOneLine(a, vim.KeyEnter)
 	typeKeys(a, "First.\npasted")
-	a.handleKey(vim.KeyEnter)
+	doneOneLine(a, vim.KeyEnter)
 	if got, want := readOneLine(t, root, oneLineYearFile), "# 2026\n\n- 2026-12-21 (21:14) First. pasted\n"; got != want {
 		t.Fatalf("note %q, want %q", got, want)
 	}
@@ -190,7 +211,7 @@ func TestOneLineFollowsTheNotesArea(t *testing.T) {
 			a, root := newOneLineApp(t, map[string]string{".zennotes/vault.json": c.settings})
 			a.openOneLine()
 			typeKeys(a, "Here.")
-			a.handleKey(vim.KeyEnter)
+			doneOneLine(a, vim.KeyEnter)
 			wantOneLine(t, "the note", readOneLine(t, root, c.file), "- 2026-12-21 (21:14) Here.")
 			loadOneLineIndex(t, a)
 			wantOneLine(t, "the page after a reload", oneLinePageText(a), "Today is written.", "Here.")
@@ -201,16 +222,16 @@ func TestOneLineFollowsTheNotesArea(t *testing.T) {
 func TestOneLineOtherDays(t *testing.T) {
 	a, root := newOneLineApp(t, map[string]string{oneLineYearFile: "- 2026-12-19 (21:30 @ Lisbon) Kept.\n"})
 	a.openOneLine()
-	a.handleKey(vim.KeyEsc)
+	doneOneLine(a, vim.KeyEsc)
 	a.handleKey(vim.R('l'))
 	if a.oneLine.day != "2026-12-21" {
 		t.Fatalf("went past today, to %s", a.oneLine.day)
 	}
 	a.handleKey(vim.R('h'))
 	wantOneLine(t, "yesterday's page", oneLinePageText(a), "Sunday, December 20", "One line about this day", "Add a place")
-	a.handleKey(vim.KeyEnter)
+	doneOneLine(a, vim.KeyEnter)
 	typeKeys(a, "Late.")
-	a.handleKey(vim.KeyEnter)
+	doneOneLine(a, vim.KeyEnter)
 	wantOneLine(t, "the finished day", oneLinePageText(a), "This day is written.", "Yesterday   Late.")
 	wantOneLine(t, "the note", readOneLine(t, root, oneLineYearFile), "- 2026-12-20 Late.\n")
 	a.handleKey(vim.R('t'))
@@ -227,7 +248,7 @@ func TestOneLineAutosavesAndMergesWithOtherWriters(t *testing.T) {
 	a.handleKey(vim.R('x'))
 	a.Update(oneLineSaveMsg{epoch: a.epoch, seq: seq})
 	wantNoOneLine(t, "the note after an outdated timer", readOneLine(t, root, oneLineYearFile), "Mine")
-	a.Update(oneLineSaveMsg{epoch: a.epoch, seq: a.oneLine.saveSeq})
+	pauseOneLine(a)
 	body := readOneLine(t, root, oneLineYearFile)
 	wantOneLine(t, "the note after a pause", body, "- 2026-12-21 (21:14 @ Lisbon) Mine x\n")
 
@@ -238,7 +259,7 @@ func TestOneLineAutosavesAndMergesWithOtherWriters(t *testing.T) {
 		t.Fatal(err)
 	}
 	typeKeys(a, "yz")
-	a.handleKey(vim.KeyEnter)
+	doneOneLine(a, vim.KeyEnter)
 	wantOneLine(t, "the merged note", readOneLine(t, root, oneLineYearFile), "Older, changed.", "- 2026-12-21 (21:14 @ Lisbon) Theirs. Mine xyz\n")
 }
 
@@ -249,7 +270,7 @@ func TestOneLineWritesThroughTheOpenNote(t *testing.T) {
 	buf.ed.ReplaceText(strings.Replace(oneLineSample, "Kept.", "Unsaved words.", 1))
 	a.openOneLine()
 	typeKeys(a, "Both.")
-	a.handleKey(vim.KeyEnter)
+	doneOneLine(a, vim.KeyEnter)
 	for what, got := range map[string]string{"the note": readOneLine(t, root, oneLineYearFile), "the open text": buf.ed.Text()} {
 		wantOneLine(t, what, got, "Unsaved words.", ") Both.")
 	}
@@ -277,6 +298,9 @@ func TestOneLineIsSavedOnTheWayOut(t *testing.T) {
 			a.openOneLine()
 			typeKeys(a, "On the way out.")
 			leave(a)
+			if waits := map[string]bool{"close": true, "quit": true, "exit": true, "turned off": true, "suspend": true}; !waits[name] {
+				landOneLine(a)
+			}
 			wantOneLine(t, "the note", readOneLine(t, root, oneLineYearFile), "- 2026-12-21 (21:14 @ Lisbon) On the way out.\n")
 		})
 	}
@@ -295,7 +319,7 @@ func TestOneLineKeepsWhatCannotBeWritten(t *testing.T) {
 	if err := os.Mkdir(file, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	a.handleKey(vim.KeyEnter)
+	doneOneLine(a, vim.KeyEnter)
 	if a.oneLine.field != oneLineText {
 		t.Error("Enter left the field with an unsaved line")
 	}
@@ -308,7 +332,7 @@ func TestOneLineKeepsWhatCannotBeWritten(t *testing.T) {
 	if a.activeTab() == nil || a.activeTab().path != tabOneLine {
 		t.Fatal("closed the tab with an unsaved line")
 	}
-	a.handleKey(vim.KeyEsc)
+	doneOneLine(a, vim.KeyEsc)
 	page := oneLinePageText(a)
 	wantOneLine(t, "the page after Esc", page, "Precious.", "This line isn't saved yet: ")
 	wantNoOneLine(t, "the page after Esc", page, "Today is written.")
@@ -319,7 +343,7 @@ func TestOneLineKeepsWhatCannotBeWritten(t *testing.T) {
 	if err := os.WriteFile(file, []byte(oneLineSample), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	a.Update(oneLineSaveMsg{epoch: a.epoch, seq: a.oneLine.saveSeq})
+	pauseOneLine(a)
 	wantOneLine(t, "the note after a retry", readOneLine(t, root, oneLineYearFile), "Precious.")
 	wantNoOneLine(t, "the page after a retry", oneLinePageText(a), "isn't saved")
 }
@@ -329,7 +353,7 @@ func TestOneLineVimOff(t *testing.T) {
 	a.prefs.VimMode = false
 	a.openOneLine()
 	typeKeys(a, "h j b t")
-	a.handleKey(vim.KeyEnter)
+	doneOneLine(a, vim.KeyEnter)
 	wantOneLine(t, "the note", readOneLine(t, root, oneLineYearFile), "h j b t")
 	typeKeys(a, "hbtia")
 	if v := a.oneLine; v.day != "2026-12-21" || v.at != "" || v.field != oneLineNoField {
@@ -366,7 +390,7 @@ func lookBackApp(t *testing.T) (*App, string) {
 func TestOneLineLookBack(t *testing.T) {
 	a, root := lookBackApp(t)
 	a.openOneLine()
-	a.handleKey(vim.KeyEsc)
+	doneOneLine(a, vim.KeyEsc)
 	a.handleKey(vim.R('b'))
 	steps := []struct {
 		key  vim.Key
@@ -387,14 +411,14 @@ func TestOneLineLookBack(t *testing.T) {
 	wantOneLine(t, "looking back", page, "Sunday, December 20, 2026", "Dec 20   Yesterday.", "Christmas.", "2025  ", "Jan", "┃")
 
 	a.handleKey(vim.R('H'))
-	a.handleKey(vim.KeyEnter)
+	doneOneLine(a, vim.KeyEnter)
 	typeKeys(a, " Edited.")
-	a.handleKey(vim.KeyEnter)
+	doneOneLine(a, vim.KeyEnter)
 	if a.oneLine.at != "2025-12-15" {
 		t.Fatalf("finishing went to %q", a.oneLine.at)
 	}
 	wantOneLine(t, "the 2025 note", readOneLine(t, root, "inbox/One line a day/2025.md"), "- 2025-12-15 Close to the date. Edited.")
-	a.handleKey(vim.KeyEsc)
+	doneOneLine(a, vim.KeyEsc)
 	if a.oneLine.at != "" || a.oneLine.day != "2026-12-21" {
 		t.Fatal("Esc did not go back to today")
 	}
@@ -451,7 +475,7 @@ func TestOneLineRename(t *testing.T) {
 	wantOneLine(t, "vault.json", readOneLine(t, root, ".zennotes/vault.json"), `"folder": "Small things"`)
 	// Before the vault is listed again, a line already goes to the new folder.
 	typeKeys(a, " After.")
-	a.handleKey(vim.KeyEnter)
+	doneOneLine(a, vim.KeyEnter)
 	wantOneLine(t, "the moved note", readOneLine(t, root, moved), "Before. After.")
 	if _, err := os.Stat(filepath.Join(root, "inbox", "One line a day")); !os.IsNotExist(err) {
 		t.Fatal("the old folder is back")
@@ -516,7 +540,7 @@ func TestOneLineOff(t *testing.T) {
 }
 
 func TestOneLineFollowsMidnight(t *testing.T) {
-	a, _ := newOneLineApp(t, map[string]string{oneLineYearFile: oneLineSample})
+	a, root := newOneLineApp(t, map[string]string{oneLineYearFile: oneLineSample})
 	a.openOneLine()
 	setOneLineClock(t, "2026-12-22 00:01")
 	a.oneLine.followToday()
@@ -524,11 +548,15 @@ func TestOneLineFollowsMidnight(t *testing.T) {
 		t.Fatalf("stayed on %s", a.oneLine.day)
 	}
 	typeKeys(a, "Up late")
+	pauseOneLine(a)
 	setOneLineClock(t, "2026-12-23 00:01")
 	a.oneLine.followToday()
 	if a.oneLine.day != "2026-12-22" {
 		t.Fatal("left a line being typed")
 	}
+	typeKeys(a, " again.")
+	doneOneLine(a, vim.KeyEnter)
+	wantOneLine(t, "the note", readOneLine(t, root, oneLineYearFile), "- 2026-12-22 (00:01 @ Lisbon) Up late again.\n")
 }
 
 // A server that does not say it keeps the journal's folder gets no rename, and
@@ -544,7 +572,7 @@ func TestOneLineOnAServer(t *testing.T) {
 	}
 	a.openOneLine()
 	typeKeys(a, "From afar.")
-	a.handleKey(vim.KeyEnter)
+	doneOneLine(a, vim.KeyEnter)
 	if body, _ := server.Body(oneLineYearFile); body != "- 2026-12-20 Yesterday.\n- 2026-12-21 (21:14) From afar.\n" {
 		t.Fatalf("on the server: %q", body)
 	}
