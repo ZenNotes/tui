@@ -188,6 +188,7 @@ type App struct {
 	overlayRect       rect
 	mouseEnabled      bool
 	glamour           *glamourState
+	glamourUnwrapped  *glamourState
 	glamourWarned     bool
 	autosaveArmed     bool
 	sessionArmed      bool

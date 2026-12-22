@@ -71,9 +71,18 @@ func resolveGlamourStyle(name string, th Theme) (ansi.StyleConfig, error) {
 
 // glamourRenderer returns the cached renderer for the active style.
 func (a *App) glamourRenderer(width int) (*glamour.TermRenderer, error) {
+	return a.cachedRenderer(&a.glamour, width)
+}
+
+// unwrappedRenderer is the same style with no wrapping, for fitRows to wrap.
+func (a *App) unwrappedRenderer() (*glamour.TermRenderer, error) {
+	return a.cachedRenderer(&a.glamourUnwrapped, 0)
+}
+
+func (a *App) cachedRenderer(slot **glamourState, width int) (*glamour.TermRenderer, error) {
 	style := a.prefs.PreviewStyle
-	if a.glamour != nil && a.glamour.style == style && a.glamour.width == width && a.glamour.theme == a.theme.ID {
-		return a.glamour.r, a.glamour.err
+	if c := *slot; c != nil && c.style == style && c.width == width && c.theme == a.theme.ID {
+		return c.r, c.err
 	}
 	st := &glamourState{style: style, width: width, theme: a.theme.ID}
 	cfg, err := resolveGlamourStyle(style, a.theme)
@@ -82,7 +91,7 @@ func (a *App) glamourRenderer(width int) (*glamour.TermRenderer, error) {
 	} else {
 		st.r, st.err = glamour.NewTermRenderer(glamour.WithStyles(cfg), glamour.WithWordWrap(width), glamour.WithPreservedNewLines())
 	}
-	a.glamour = st
+	*slot = st
 	return st.r, st.err
 }
 
@@ -522,7 +531,13 @@ func (a *App) renderGlamourLinesFrom(text string, width int, fromPath string) ([
 				// A narrow column has to wrap a long alias between its words.
 				src = strings.ReplaceAll(src, "\u00a0", " ")
 			}
-			rendered, err := r.Render(src)
+			blockRenderer := r
+			if wrapsItself(b, lines) {
+				if blockRenderer, err = a.unwrappedRenderer(); err != nil {
+					return nil, err
+				}
+			}
+			rendered, err := blockRenderer.Render(src)
 			if err != nil {
 				return nil, err
 			}
@@ -533,7 +548,11 @@ func (a *App) renderGlamourLinesFrom(text string, width int, fromPath string) ([
 			for len(rows) > 0 && strings.TrimSpace(xansi.Strip(rows[len(rows)-1])) == "" {
 				rows = rows[:len(rows)-1]
 			}
-			out = append(out, a.mapRows(b, lines, rows)...)
+			mapped := a.mapRows(b, lines, rows)
+			if b.kind != "fence" && !isGlamourTable(b, lines) {
+				mapped = fitRows(mapped, width)
+			}
+			out = append(out, mapped...)
 		}
 	}
 	return out, nil
@@ -643,7 +662,7 @@ func (a *App) setPreviewStyle(name string) error {
 		}
 	}
 	a.prefs.PreviewStyle = name
-	a.glamour = nil
+	a.glamour, a.glamourUnwrapped = nil, nil
 	a.invalidatePreviews()
 	return nil
 }

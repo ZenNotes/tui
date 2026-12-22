@@ -18,8 +18,8 @@ require (
 	github.com/modelcontextprotocol/go-sdk v1.7.0
 	github.com/muesli/termenv v0.16.0
 	github.com/yashikota/mermaigo v0.0.0-20260204123623-da6036fcd378
-	github.com/yuin/goldmark v1.7.13
-	golang.org/x/image v0.21.0
+	github.com/yuin/goldmark v1.7.17
+	golang.org/x/image v0.45.0
 	golang.org/x/sys v0.47.0
 	golang.org/x/term v0.45.0
 	golang.org/x/text v0.42.0
