@@ -4,6 +4,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 )
 
 // noLatexTools puts an empty dir on PATH, so neither pdftex nor pdftocairo
@@ -49,11 +50,14 @@ func TestNoNoticeWhenTexIsInstalled(t *testing.T) {
 	a, _ := newDatabaseTestApp(t)
 	a.prefs = prefsView{Prefs: mathPrefs("latex", "kitty")}
 	a.imageStore = &imageStore{byKey: map[string]*termImage{}, nextID: 1000, cellW: 10, cellH: 20, out: io.Discard}
-	watchRenders(t, a)
+	done := watchRenders(t, a)
 	out, err := a.renderGlamourLinesFrom("$$\nx^2\n$$\n", 100, "Doc.md")
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The render writes into the test's temp dirs, so it must end before they
+	// are removed.
+	waitRenders(t, done, 1, 5*time.Second)
 	if strings.Contains(joinPreview(out), "does not include") {
 		t.Fatalf("notice shown with the tools on PATH:\n%s", joinPreview(out))
 	}
