@@ -30,6 +30,10 @@ behavior fixtures from `ZenNotes/zennotes`, not another repository's source tree
 - `internal/vault/testdata/one-line.json` is the One line a day note format, from
   `packages/bridge-contract/fixtures/one-line.json`: reading and writing a day,
   merging, names and the journal's folder setting.
+- `internal/database/testdata/database-formulas.cases.json` is what a formula in
+  a `.base` database answers, from
+  `packages/bridge-contract/fixtures/database-formulas.cases.json`: every
+  function, operator and error value, circles, and a value typed over a formula.
 - Adjacent `.source.json` files record each upstream path and SHA-256. Tests
   verify the checked-in bytes before interpreting the contract.
 

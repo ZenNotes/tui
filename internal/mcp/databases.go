@@ -459,7 +459,10 @@ func applyValues(doc *database.Doc, rowID string, cells []pendingCell) bool {
 				schemaChanged = true
 			}
 		}
-		doc.SetCell(rowID, c.fieldID, c.cell)
+		// A value set over a formula takes its place, which the schema records.
+		if doc.SetCell(rowID, c.fieldID, c.cell) {
+			schemaChanged = true
+		}
 	}
 	return schemaChanged
 }
@@ -525,8 +528,15 @@ func recordResult(doc *database.Doc, row database.Row, visible func(string) bool
 	return out
 }
 
-func fieldResult(f database.Field) orderedResult {
+func fieldResult(doc *database.Doc, f database.Field) orderedResult {
 	out := orderedResult{{"id", f.ID}, {"name", f.Name}, {"type", f.Type}}
+	// Its cells work themselves out; setting one replaces the formula there.
+	if formula := doc.ColumnFormula(f.ID); formula != "" {
+		out = append(out, struct {
+			key   string
+			value any
+		}{"formula", formula})
+	}
 	if !database.IsSelectType(f.Type) {
 		return out
 	}
@@ -628,7 +638,7 @@ func databaseTools() []toolDef {
 				fields := []orderedResult{}
 				for _, f := range doc.Fields {
 					if f.ID != doc.IDFieldID {
-						fields = append(fields, fieldResult(f))
+						fields = append(fields, fieldResult(doc, f))
 					}
 				}
 				var titleField any
@@ -756,6 +766,9 @@ func databaseTools() []toolDef {
 				if applyValues(doc, row.ID, cells) {
 					schemaChanged = true
 				}
+				// A page written below mirrors the row, its formulas' results
+				// included.
+				doc.Recalc()
 				if wantPage {
 					current := *doc.RowByID(row.ID)
 					title := doc.RecordTitle(current)

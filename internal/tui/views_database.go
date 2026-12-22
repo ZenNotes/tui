@@ -941,13 +941,13 @@ func (v *databaseView) addRow(a *App) {
 	if view := v.activeView(); view != nil {
 		viewID = view.ID
 	}
-	a.promptFor("New row", "", "Title", func(a *App, text string) {
+	add := func(a *App, text string) {
 		// As + Row does in the app's grid: in a view that shows picked rows
 		// the new row joins its picks, or the app would leave it out of the
 		// view it was added in. Other views keep their picks.
 		row, _ := v.doc.AddRowInView(viewID)
 		if titleID != "" {
-			v.doc.SetCell(row.ID, titleID, strings.TrimSpace(text))
+			v.doc.SetCell(row.ID, titleID, text)
 		}
 		if groupID != "" {
 			v.doc.SetCell(row.ID, groupID, groupValue)
@@ -956,7 +956,14 @@ func (v *databaseView) addRow(a *App) {
 			v.selected = map[string]bool{}
 			v.focusRow(row.ID)
 		}
-	})
+	}
+	// A title column with a formula names the row itself.
+	if titleID != "" && v.doc.CellFormula("", titleID) != "" {
+		titleID = ""
+		add(a, "")
+		return
+	}
+	a.promptFor("New row", "", "Title", func(a *App, text string) { add(a, strings.TrimSpace(text)) })
 }
 
 func (v *databaseView) duplicateRow(a *App) {

@@ -44,6 +44,11 @@ func (o *Object) Get(key string) (any, bool) {
 	return v, ok
 }
 
+func (o *Object) has(key string) bool {
+	_, ok := o.Get(key)
+	return ok
+}
+
 // Set writes a value, appending a new key at the end.
 func (o *Object) Set(key string, value any) {
 	if _, ok := o.values[key]; !ok {

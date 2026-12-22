@@ -23,6 +23,9 @@ func (v *databaseView) editCell(a *App) {
 	}
 	rowID := r.ID
 	field := *f
+	if v.refuseFormula(a, rowID, field) {
+		return
+	}
 	current := r.Cells[f.ID]
 	set := func(a *App, val string) { v.setCellValue(a, rowID, field, val) }
 	switch f.Type {
@@ -49,8 +52,23 @@ func (v *databaseView) editCell(a *App) {
 	}
 }
 
+// refuseFormula says so when a cell works itself out: a key pressed in passing
+// must not leave a plain value where a formula was.
+func (v *databaseView) refuseFormula(a *App, rowID string, f database.Field) bool {
+	if v.doc.CellFormula(rowID, f.ID) == "" {
+		return false
+	}
+	a.notify(f.Name + " holds a formula here. The desktop app edits it.")
+	return true
+}
+
 // setCellValue writes a cell; select values mint options first.
 func (v *databaseView) setCellValue(a *App, rowID string, f database.Field, val string) {
+	// A prompt can outlive the cell it was opened on, when the database is
+	// read again with a formula there.
+	if v.refuseFormula(a, rowID, f) {
+		return
+	}
 	if database.IsSelectType(f.Type) {
 		for _, x := range database.SplitMultiSelect(val) {
 			v.doc.EnsureSelectOption(f.ID, x)

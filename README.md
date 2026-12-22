@@ -291,6 +291,10 @@ CSV can be linked right away. A page file already in the database folder
 under a record's name is linked instead of copied, and `--dry-run` lists
 what it would do.
 
+Formulas made in the desktop app are worked out again on every read and
+edit, so their results in `data.csv` stay right. Setting a cell that holds a
+formula replaces the formula in that cell, as typing over it does in the app.
+
 ### Watching task status
 
 `zn task watch` prints a line each time a task's status changes: a task
@@ -676,7 +680,8 @@ reloads it afterwards. In Vim mode, `Ctrl+Z` suspends to the shell.
   typed cells (text, number, checkbox, date, select, multi-select, note
   links), a header row for editing fields, saved filters and sorts, several
   table and board views, record pages, and a raw CSV toggle. `:dbconvert`
-  turns a loose file into a folder.
+  turns a loose file into a folder. Formulas follow every edit; a cell that
+  holds one is edited in the desktop app.
 - **Home** is a dashboard of today's note, line and tasks, recent notes, the week,
   favorites and tags. **Quick Notes**, **Archive** and **Trash** are lists
   with their own actions (`u` unarchive, `r` restore, `E` empty the trash).
@@ -1162,7 +1167,8 @@ trash and databases. For a `.base` database, `list_databases` and
 `list_records`, `read_record`, `create_record`, `update_record` and
 `delete_record` work on its records by their stable ids, with the app's rules
 for each field type and for record pages, so an assistant never edits
-`data.csv` or `schema.json` itself. They include everything the desktop's MCP
+`data.csv` or `schema.json` itself. Formulas are worked out with every
+change, and `describe_database` shows a column's formula. They include everything the desktop's MCP
 server offers, plus these, which it does not have yet:
 
 | Tool | What it does |

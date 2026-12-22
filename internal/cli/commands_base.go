@@ -124,7 +124,10 @@ func applyAssignments(doc *database.Doc, rowID string, assignments []assignment)
 				}
 			}
 		}
-		doc.SetCell(rowID, field.ID, a.value)
+		// A value set over a formula takes its place, which the schema records.
+		if doc.SetCell(rowID, field.ID, a.value) {
+			schemaChanged = true
+		}
 	}
 	return schemaChanged, nil
 }
@@ -351,6 +354,8 @@ func cmdBaseAdd(ctx context.Context, b backend.Backend, args Args) error {
 		return err
 	}
 	schemaChanged = schemaChanged || picksChanged
+	// A page written below mirrors the row, its formulas' results included.
+	doc.Recalc()
 	pagePath := ""
 	if wantPage {
 		current := *doc.RowByID(row.ID)

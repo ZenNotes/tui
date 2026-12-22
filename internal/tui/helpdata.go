@@ -239,6 +239,7 @@ func helpLines(a *App, filter string) []string {
 		"",
 		"## Databases",
 		"Any .base folder, and any loose .csv file, is a database; a loose file keeps its schema in <name>.csv.base.json and gains record pages once converted to a folder (:dbconvert).",
+		"Formulas made in the desktop app are worked out with every edit. A cell that holds one is edited there.",
 		"h j k l 0 $ gg G\tMove between cells",
 		"i / Enter\tEdit the cell, type-aware: pickers for select, multi-select and note links (Tab toggles, Enter commits), toggles a checkbox, date shorthand for dates",
 		"[[ in a text cell\tLink a note from the cell",

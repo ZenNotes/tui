@@ -293,6 +293,12 @@ func (d *Doc) DeleteField(id string) error {
 		if v.String("groupByFieldId") == id {
 			v.Delete("groupByFieldId")
 		}
+		if totals := v.Object("totals"); totals.has(id) {
+			totals.Delete(id)
+			if len(totals.Keys()) == 0 {
+				v.Delete("totals")
+			}
+		}
 	}
 	for _, r := range d.Rows {
 		delete(r.Cells, id)
@@ -749,7 +755,9 @@ func (d *Doc) SetFieldOptionsSource(fieldID string, source *OptionsSource) error
 // OptionColors are the palette tokens the desktop assigns to options.
 var OptionColors = []string{"red", "orange", "amber", "green", "teal", "sky", "blue", "indigo", "violet", "pink"}
 
-// DuplicateRow copies a row's cells into a new row placed after it.
+// DuplicateRow copies a row's cells into a new row placed after it. What its
+// single cells hold of their own goes along: a value typed over the column's
+// formula would otherwise be worked out again in the copy.
 func (d *Doc) DuplicateRow(rowID string) (Row, bool) {
 	for i, r := range d.Rows {
 		if r.ID != rowID {
@@ -761,6 +769,20 @@ func (d *Doc) DuplicateRow(rowID string) (Row, bool) {
 			cells[k] = v
 		}
 		cells[d.IDFieldID] = id
+		for _, f := range d.Fields {
+			if f.raw == nil {
+				continue
+			}
+			for _, key := range []string{"cellFormulas", "cellFormats"} {
+				own := f.raw.Object(key)
+				if v, ok := own.Get(rowID); ok {
+					if o, ok := v.(*Object); ok {
+						v = o.Clone()
+					}
+					own.Set(id, v)
+				}
+			}
+		}
 		row := Row{ID: id, Cells: cells}
 		d.Rows = append(d.Rows[:i+1], append([]Row{row}, d.Rows[i+1:]...)...)
 		return row, true

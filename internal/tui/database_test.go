@@ -429,3 +429,79 @@ func TestAddRowJoinsThePicksOfTheViewOnScreen(t *testing.T) {
 		t.Fatalf("an add on a view of every row changed picks: %v", got)
 	}
 }
+
+// An edit works the formulas out; a cell that holds one refuses the edit, and
+// a row whose title is worked out is added without asking for a title.
+func TestFormulaCellsAreWorkedOutAndNotTypedOver(t *testing.T) {
+	a, root := newDatabaseTestApp(t)
+	base := filepath.Join(root, "Budget.base")
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	read := func(name string) string {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(base, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	for name, text := range map[string]string{
+		"data.csv": "id,Label,Budget,Remaining,Done\nr1,Row 100,100,60,false\n",
+		"schema.json": `{"version":1,"idFieldId":"id","fields":[{"id":"id","name":"id","type":"text","hidden":true},` +
+			`{"id":"l","name":"Label","type":"text","formula":"=\"Row \"&{@b}"},{"id":"b","name":"Budget","type":"number"},` +
+			`{"id":"r","name":"Remaining","type":"number","formula":"={@b}-40"},{"id":"ok","name":"Done","type":"checkbox","cellFormulas":{"r1":"={@r}>100"}}],` +
+			`"views":[{"id":"v","name":"Table","type":"table"}],"activeViewId":"v"}`,
+	} {
+		if err := os.WriteFile(filepath.Join(base, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v := newDatabaseView("Budget")
+	v.refresh(a)
+	if v.err != nil {
+		t.Fatal(v.err)
+	}
+	on := func(name string) {
+		t.Helper()
+		for i, f := range v.fields {
+			if f.Name == name {
+				v.col = i
+				return
+			}
+		}
+		t.Fatalf("no column %s in %s", name, fieldNames(v))
+	}
+
+	on("Budget")
+	v.editCell(a)
+	for range "100" {
+		a.overlay.handleKey(a, vim.Key{Name: "backspace"})
+	}
+	typeText(a, "300")
+	a.overlay.handleKey(a, enterKey())
+	if got := read("data.csv"); got != "id,Label,Budget,Remaining,Done\nr1,Row 300,300,260,true\n" {
+		t.Fatalf("data.csv after an edit:\n%s", got)
+	}
+
+	csv, schema := read("data.csv"), read("schema.json")
+	for _, name := range []string{"Remaining", "Label", "Done"} {
+		on(name)
+		a.message, a.overlay = "", nil
+		v.handleKey(a, vim.R('i'))
+		if a.overlay != nil || a.message != name+" holds a formula here. The desktop app edits it." {
+			t.Errorf("%s: overlay %v, notice %q", name, a.overlay, a.message)
+		}
+	}
+	if read("data.csv") != csv || read("schema.json") != schema {
+		t.Error("a refused edit wrote the database")
+	}
+
+	v.handleKey(a, vim.R('a'))
+	if a.overlay != nil || len(v.doc.Rows) != 2 {
+		t.Fatalf("adding a row: overlay %v, %d rows", a.overlay, len(v.doc.Rows))
+	}
+	if got := read("data.csv"); !strings.HasSuffix(got, ",Row ,,-40,\n") {
+		t.Errorf("data.csv after adding a row:\n%s", got)
+	}
+}

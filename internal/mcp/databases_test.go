@@ -220,3 +220,46 @@ func TestDatabaseReferences(t *testing.T) {
 		t.Fatalf("an offset past the end: %s", got)
 	}
 }
+
+const budgetSchema = `{"version":1,"idFieldId":"f-id","fields":[{"id":"f-id","name":"id","type":"text"},{"id":"f-name","name":"Name","type":"text"},{"id":"f-b","name":"Budget","type":"number"},{"id":"f-a","name":"Actual","type":"number"},{"id":"f-r","name":"Remaining","type":"number","formula":"={@f-b}-{@f-a}"},{"id":"f-t","name":"Total","type":"number","formula":{"not":"one"},"cellFormulas":{"r1":"=SUM({f-r})"}}],
+"views":[{"id":"v1","name":"All","type":"table"}],"activeViewId":"v1"}`
+
+// An assistant's change reaches the results that depend on it, in its answer,
+// in data.csv and on the record's page.
+func TestRecordToolsWorkFormulasOut(t *testing.T) {
+	root := seedDatabases(t, map[string]string{
+		"Budget.base/data.csv":    "id,Name,Budget,Actual,Remaining,Total\nr1,Rent,1200,1250,-50,-50\n",
+		"Budget.base/schema.json": budgetSchema,
+	})
+	cs := runScoped(t, root, nil)
+	csv := func() string { return vaultFile(t, root, "Budget.base/data.csv") }
+
+	if got := mustCall(t, cs, "describe_database", map[string]any{"database": "Budget"}); !strings.Contains(got, `"formula": "=[@Budget]-[@Actual]"`) || strings.Count(got, `"formula"`) != 1 {
+		t.Errorf("describe_database: %s", got)
+	}
+	if got := mustCall(t, cs, "update_record", map[string]any{"database": "Budget", "id": "r1", "values": map[string]any{"Actual": 1000}}); !strings.Contains(got, `"Remaining": 200`) {
+		t.Errorf("update_record: %s", got)
+	}
+	if got := csv(); got != "id,Name,Budget,Actual,Remaining,Total\nr1,Rent,1200,1000,200,200\n" {
+		t.Errorf("data.csv after update_record:\n%s", got)
+	}
+	mustCall(t, cs, "create_record", map[string]any{"database": "Budget", "values": map[string]any{"Name": "Food", "Budget": 600, "Actual": 480}, "page": true})
+	if got := csv(); !strings.Contains(got, "r1,Rent,1200,1000,200,320\n") || !strings.Contains(got, ",Food,600,480,120,\n") {
+		t.Errorf("data.csv after create_record:\n%s", got)
+	}
+	if page := vaultFile(t, root, "Budget.base/Food.md"); !strings.Contains(page, "Remaining: 120\n") {
+		t.Errorf("the page does not have the result:\n%s", page)
+	}
+	// A value set over a formula takes its place in that record.
+	mustCall(t, cs, "update_record", map[string]any{"database": "Budget", "id": "r1", "values": map[string]any{"Remaining": 5}})
+	if got := csv(); !strings.Contains(got, "r1,Rent,1200,1000,5,125\n") {
+		t.Errorf("data.csv after setting a formula cell:\n%s", got)
+	}
+	if schema := vaultFile(t, root, "Budget.base/schema.json"); !strings.Contains(schema, `"formula": "={@f-b}-{@f-a}"`) || !strings.Contains(schema, `"r1": null`) {
+		t.Errorf("schema.json:\n%s", schema)
+	}
+	mustCall(t, cs, "delete_record", map[string]any{"database": "Budget", "id": "r1"})
+	if got := csv(); strings.Contains(got, "r1,") || !strings.Contains(got, ",Food,600,480,120,\n") {
+		t.Errorf("data.csv after delete_record:\n%s", got)
+	}
+}

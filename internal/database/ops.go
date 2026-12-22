@@ -390,6 +390,10 @@ func (o *Ops) OpenDatabase(csvPath string) (*Doc, error) {
 	}
 	if ok {
 		existing.Rows = ParseRows(*csvText, existing.Fields, existing.IDFieldID)
+		// Results are worked out on read too: another program may have changed
+		// a cell a formula uses. They reach the disk with the next edit, never
+		// here.
+		existing.Recalc()
 		existing.PageHasContent = o.readPageFlags(existing.Pages)
 		return existing, nil
 	}
@@ -452,10 +456,11 @@ func (o *Ops) WriteRows(csvPath string, rows []Row) (*Doc, error) {
 	if !ok {
 		return nil, fmt.Errorf("Database sidecar missing: %s", rel)
 	}
-	if err := o.io.WriteFile(rel, SerializeRows(rows, doc.Fields)); err != nil {
+	doc.Rows = rows
+	doc.Recalc()
+	if err := o.io.WriteFile(rel, SerializeRows(doc.Rows, doc.Fields)); err != nil {
 		return nil, err
 	}
-	doc.Rows = rows
 	return doc, nil
 }
 
@@ -498,13 +503,7 @@ func (o *Ops) WriteSchema(csvPath string, doc *Doc) (*Doc, error) {
 	if !ok {
 		return nil, fmt.Errorf("Invalid database schema: %s", rel)
 	}
-	if err := o.persistSidecar(rel, normalized); err != nil {
-		return nil, err
-	}
-	if err := o.io.WriteFile(rel, SerializeRows(doc.Rows, fields)); err != nil {
-		return nil, err
-	}
-	return &Doc{
+	written := &Doc{
 		Path:         rel,
 		Title:        TitleFromCSVPath(rel),
 		Sidecar:      normalized,
@@ -514,7 +513,15 @@ func (o *Ops) WriteSchema(csvPath string, doc *Doc) (*Doc, error) {
 		ActiveViewID: activeViewID,
 		Pages:        pagesToFull(rel, pages),
 		Rows:         doc.Rows,
-	}, nil
+	}
+	written.Recalc()
+	if err := o.persistSidecar(rel, normalized); err != nil {
+		return nil, err
+	}
+	if err := o.io.WriteFile(rel, SerializeRows(written.Rows, fields)); err != nil {
+		return nil, err
+	}
+	return written, nil
 }
 
 // CreateDatabase creates an empty database with an id and a Name field.
