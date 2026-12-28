@@ -310,6 +310,14 @@ func pagesToRelative(csvRel string, pages *Object) *Object {
 	return out
 }
 
+// damagedSchema says a schema.json holds something, but no schema that can be
+// read. The words match shared-domain's parseDatabaseSchema.
+func damagedSchema(csvPath string) error {
+	return fmt.Errorf("%s was not opened, because its schema.json is damaged. Repair the file, or delete it to start with a new one.", TitleFromCSVPath(csvPath))
+}
+
+// readSidecar reads a database's schema. It reports false when there is none,
+// and an error when the one there is damaged.
 func (o *Ops) readSidecar(csvPath string) (*Doc, bool, error) {
 	schemaPath := SchemaPathFor(csvPath)
 	if schemaPath == "" {
@@ -322,13 +330,21 @@ func (o *Ops) readSidecar(csvPath string) (*Doc, bool, error) {
 	if raw == nil {
 		return nil, false, nil
 	}
-	parsed, err := ParseObject(*raw)
-	if err != nil {
+	// Notepad saves a byte order mark, which the JSON parser refuses.
+	text := strings.TrimPrefix(*raw, "\ufeff")
+	if strings.TrimSpace(text) == "" {
 		return nil, false, nil
+	}
+	// "No schema yet" makes OpenDatabase guess one and write it, so a stray
+	// comma or a half-synced file must not pass for that: the guess would
+	// replace every view, select option, color and formula the person had.
+	parsed, err := ParseObject(text)
+	if err != nil {
+		return nil, false, damagedSchema(csvPath)
 	}
 	sidecar, idFieldID, fields, views, activeViewID, pages, ok := normalizeSidecar(parsed)
 	if !ok {
-		return nil, false, nil
+		return nil, false, damagedSchema(csvPath)
 	}
 	doc := &Doc{
 		Path:         toPosix(csvPath),
