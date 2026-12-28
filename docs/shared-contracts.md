@@ -74,7 +74,7 @@ ZENNOTES_SERVER_MCP_CONTRACT_BINARY=/absolute/path/to/server go test ./internal/
 
 Every call answers as it does in the server tests below, with these differences: a
 full-access `vault_info` gives no absolute paths or server address, a stale deny entry is
-worded for a server's settings, and a client with a path scope is not offered `rename_note`,
+worded for a server's settings, and a client with a path scope is not offered
 `read_asset`, `duplicate_asset`, `rename_asset` or `move_asset`, which would refuse anyway. The same run covers
 what is particular to HTTP: tokens staying on their own side, the route being off by
 default, what stops the server from starting, what reaches the log, and vault switches.
@@ -96,8 +96,8 @@ answer differently on purpose. `scopeServerDifferences` in
 `internal/mcp/scope_server_contract_test.go` names each one and what it answers
 instead, and a difference that no longer matches a fixture call fails the run:
 
-- `rename_note`, `rename_asset` and `move_asset` under a path scope are refused,
-  because a server rewrites inbound links in every note itself. The fixture's
+- `rename_asset` and `move_asset` under a path scope are refused,
+  because a server rewrites links to a file in every note itself. The fixture's
   later calls on the file that was to be renamed answer that it is not there.
 - `read_asset` under a path scope is refused, because a server that does not mark
   links could hand over a hidden file.

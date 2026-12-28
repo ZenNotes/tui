@@ -167,8 +167,7 @@ func testRecordPageStaysPut(t *testing.T, run func(*testing.T, string, *Scope) *
 					t.Fatal(err)
 				}
 				cs := run(t, root, testScope(t, "write", tc.allow, tc.deny))
-				// A hosted client is not offered rename_note under a path scope at all.
-				if got := mustFail(t, cs, tool, a); !strings.Contains(got, "record page") && got != "Unknown tool: "+tool {
+				if got := mustFail(t, cs, tool, a); !strings.Contains(got, "record page") {
 					t.Errorf("refused with: %s", got)
 				}
 				if !exists(root, recordPage) || exists(root, "memory/Books.base/Alpha copy.md") || exists(root, "memory/Books.base/Beta.md") || exists(root, "memory/Alpha.md") {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -102,6 +103,65 @@ func TestPathScopeSharesNothingWithoutTheLinkedFolderList(t *testing.T) {
 			text, failed := contractCall(cs, "list_notes", map[string]any{})
 			if !failed || !strings.Contains(text, "cannot share part of a vault") {
 				t.Errorf("got %q", text)
+			}
+		})
+	}
+}
+
+// A server that does not say it can hold a rename to some notes writes into every one,
+// so under a path scope it is not asked.
+func TestScopedRenameNeedsAServerThatSupportsIt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		capabilities string
+		renames      int
+	}{
+		"supported":    {`{"supportsSymlinkMarks":true,"supportsScopedNoteRename":true}`, 1},
+		"an older one": {`{"supportsSymlinkMarks":true}`, 0},
+		"set to false": {`{"supportsSymlinkMarks":true,"supportsScopedNoteRename":false}`, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var bodies []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/capabilities":
+					_, _ = w.Write([]byte(tc.capabilities))
+				case "/api/vault":
+					_, _ = w.Write([]byte(`{"root":"/srv/notes","name":"notes","linkedSystemFolders":[]}`))
+				case "/api/vault/settings":
+					_, _ = w.Write([]byte(`{"primaryNotesLocation":"root"}`))
+				case "/api/notes":
+					_ = json.NewEncoder(w).Encode([]vault.NoteMeta{
+						{Path: "Projects/Plan.md", Title: "Plan", Folder: vault.FolderInbox},
+						{Path: "Projects/Run.md", Title: "Run", Folder: vault.FolderInbox, Wikilinks: []string{"Plan"}},
+						{Path: "Projects/alias.md", Title: "alias", Folder: vault.FolderInbox, Wikilinks: []string{"Plan"}, Symlink: true},
+						{Path: "Journal/Diary.md", Title: "Diary", Folder: vault.FolderInbox, Wikilinks: []string{"Plan"}},
+					})
+				case "/api/folders", "/api/assets":
+					_, _ = w.Write([]byte(`[]`))
+				case "/api/notes/rename":
+					raw, _ := io.ReadAll(r.Body)
+					bodies = append(bodies, string(raw))
+					_ = json.NewEncoder(w).Encode(vault.NoteMeta{Path: "Projects/Plan B.md", Title: "Plan B", Folder: vault.FolderInbox})
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			target := backend.Target{Kind: backend.KindRemote, BaseURL: server.URL, AuthToken: scopeServerToken}
+			cs := serveScoped(t, target, testScope(t, "write", []string{"Projects"}, nil))
+			text, failed := contractCall(cs, "rename_note", map[string]any{"path": "Projects/Plan.md", "newTitle": "Plan B"})
+			if len(bodies) != tc.renames || failed != (tc.renames == 0) {
+				t.Fatalf("asked the server %d times, failed %v: %s", len(bodies), failed, text)
+			}
+			if failed {
+				if !strings.Contains(text, "until this ZenNotes server is updated") {
+					t.Errorf("refused with %s", text)
+				}
+				return
+			}
+			want := `{"path":"Projects/Plan.md","scope":{"path":"Projects/Plan B.md","rewriteLinksIn":["Projects/Run.md"]},"title":"Plan B"}`
+			if strings.TrimSpace(bodies[0]) != want {
+				t.Errorf("sent %s\nwant %s", bodies[0], want)
 			}
 		})
 	}

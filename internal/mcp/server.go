@@ -1150,9 +1150,8 @@ func hostedScopeBackend(b Backend, scope *Scope, logf func(string, ...any)) Back
 
 // hostedAlwaysRefused are tools a hosted server would list and then refuse for any
 // client with a path scope, whatever it asks. Listing them only wastes the model's
-// attention. See errAssetBytesOnAServer, errAssetLinksEverywhere and RenameNote.
+// attention. See errAssetBytesOnAServer and errAssetLinksEverywhere.
 var hostedAlwaysRefused = map[string]bool{
-	"rename_note":     true,
 	"read_asset":      true,
 	"duplicate_asset": true,
 	"rename_asset":    true,

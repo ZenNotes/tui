@@ -331,7 +331,7 @@ answers "This assistant can only read this vault (profile chatgpt)." without tou
 | `toggle_task` | write | The note in the id (`path#index`) must be visible. |
 | `write_note`, `append_to_note`, `prepend_to_note`, `insert_at_line`, `replace_in_note` | write | Visible note only; agent edit review unchanged. |
 | `create_note`, `create_folder` | write | Destination inside an `allow` entry (not only an ancestor), not denied, never a hidden or system directory reached through a subpath (closes G2 for scoped clients; Phase 0 closes it for all). An error at an ancestor names where creating is possible: "You can create notes only in: Projects, Areas/Health." |
-| `rename_note` | write | Source visible, new path visible. Inbound links are rewritten in visible notes only (decision 6). A server rewrites links in every note itself, so on a remote vault a path-restricted client cannot rename. |
+| `rename_note` | write | Source visible, new path visible. Inbound links are rewritten in visible notes only (decision 6). A server does the same when it reports `supportsScopedNoteRename`; an older one rewrites links in every note, so a path-restricted client is refused there. |
 | `move_note` | write | Source and destination visible. |
 | `duplicate_note` | write | Source visible; the copy lands beside it. |
 | `archive_note`, `move_to_trash` | write | Source visible. The destination may be hidden (a lifecycle exit: the client loses sight of the note, the user can undo in the app). Decision 5. |
@@ -696,7 +696,7 @@ The Go server gained eleven tools, 45 in all. The desktop's server has not mirro
 | `read_asset` | read | A visible listed asset, else `Asset not found: <path as given>`, the same bytes for hidden and missing. Case and accent variants resolve through the listing. A path-restricted client on a server is refused file contents. |
 | `list_assets {deleted: true}` | read | Entries whose original path is visible. |
 | `upload_asset` | write | Writes only to the vault's assets folder, so `assets` must be visible (and on a local vault a real directory). Otherwise it refuses with one message. |
-| `rename_asset` | write | Source and new path visible. Links are rewritten in visible notes only on a local vault. A server rewrites every note, so a path-restricted client is refused there, as with `rename_note` (decision 6). |
+| `rename_asset` | write | Source and new path visible. Links are rewritten in visible notes only on a local vault. A server rewrites every note, so a path-restricted client is refused there (decision 6). |
 | `move_asset` | write | Source and destination visible, every existing segment of a local destination a real directory, same link rule. The final path must be visible too, numbered name included, since a deny entry can name a file inside a shared folder. A folder that exists must be a name its parent lists. Never into the trash, `.zennotes`, a `.base` folder or a hidden name, scoped or not. |
 | `duplicate_asset`, `delete_asset` | write | Source visible. A delete is soft. `duplicate_asset` makes a readable copy, so a path-restricted client on a server is refused it, as with `read_asset`. |
 | `restore_asset` | write | Only an entry `list_assets {deleted: true}` would show, else `Deleted asset not found: <token>`. |

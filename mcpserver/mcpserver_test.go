@@ -741,7 +741,7 @@ func TestToolsThatAlwaysRefuseAreHidden(t *testing.T) {
 		}
 	}))
 	const list = `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}`
-	for _, tool := range []string{"rename_note", "read_asset", "duplicate_asset", "rename_asset", "move_asset"} {
+	for _, tool := range []string{"read_asset", "duplicate_asset", "rename_asset", "move_asset"} {
 		_, part := post(t, server.URL, writer, "", list)
 		if strings.Contains(part, `"`+tool+`"`) {
 			t.Errorf("%s is listed to a path scope", tool)

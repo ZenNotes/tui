@@ -450,8 +450,8 @@ func TestAStaleDenyEntrySharesNothing(t *testing.T) {
 	}
 }
 
-// A server rewrites inbound links in every note itself, so a scoped rename
-// there would write into notes the client cannot see.
+// A backend that cannot limit its link rewrite would write into notes the client
+// cannot see.
 func TestScopedRenameNeedsALinkScopedBackend(t *testing.T) {
 	root := seedScopedVault(t)
 	local, err := backend.New(backend.Target{Kind: backend.KindLocal, Root: root}, backend.Options{})

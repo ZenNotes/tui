@@ -305,7 +305,7 @@ func (sb *scopedBackend) MoveAsset(ctx context.Context, rel, targetDir string) (
 }
 
 // errAssetLinksEverywhere is the refusal for a server: it rewrites links in
-// every note, including ones the client cannot see, as with rename_note.
+// every note, including ones the client cannot see.
 var errAssetLinksEverywhere = errors.New("Renaming or moving attachments on a ZenNotes server is not available to an assistant that sees only part of the vault: the server rewrites links in every note, including ones this assistant cannot see.")
 
 // sharesPath says whether this client sees a path at all, for a tool about to

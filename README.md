@@ -1265,16 +1265,15 @@ What the client gets:
 - On a ZenNotes server, a path scope needs a server that marks symbolic links in
   its listings. An older server shares nothing with such a client until it is
   updated.
-- Renaming a note rewrites `[[links]]` only in notes the client can see. On a
-  ZenNotes server, which rewrites links in every note itself, a scoped client
-  cannot rename notes.
+- Renaming a note rewrites `[[links]]` only in notes the client can see. A link
+  in a hidden note keeps the old name. On a ZenNotes server this needs a server
+  that can limit its link rewrite; an older one refuses the rename.
 - Attachments follow the same paths: a file is visible when its path is, and
   a hidden one answers `Asset not found: <path>`, like a missing one. Name them
   in the flags as they appear in `list_assets` (`--allow-path assets`,
   `--deny-path assets/private`). `upload_asset` writes only to `assets`, so it
-  needs that folder shared. Renaming or moving a file follows the note rule
-  above: only visible notes are rewritten, and on a server a scoped client
-  cannot do it. A scoped client on a server cannot read or duplicate a file
+  needs that folder shared. Renaming or moving a file rewrites links only in
+  visible notes too, and on a server a scoped client cannot do it. A scoped client on a server cannot read or duplicate a file
   either; it can list, upload, delete and restore.
 - A write can show that a name is already taken in a folder the client can write
   to. Keep private files in a folder of their own, and hide the folder.

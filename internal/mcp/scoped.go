@@ -53,6 +53,9 @@ type scopedBackend struct {
 	view *scopeView
 	err  error
 
+	// capabilities are the server's, read by build under a path scope.
+	capabilities map[string]any
+
 	assetsOnce sync.Once
 	assets     []vault.AssetMeta
 	assetsErr  error
@@ -172,6 +175,7 @@ func (sb *scopedBackend) requireLinkMarks(ctx context.Context) error {
 	if capabilities["supportsSymlinkMarks"] != true {
 		return errServerMarksNoLinks
 	}
+	sb.capabilities = capabilities
 	return nil
 }
 
@@ -795,11 +799,20 @@ func (sb *scopedBackend) PrependToNote(ctx context.Context, rel, text string) (v
 }
 
 // linkScopedRenamer is a backend that can limit a rename's link rewrite to
-// some notes. A server rewrites inbound links in every note itself, so a
-// rename there would write into notes the client cannot see.
+// some notes.
 type linkScopedRenamer interface {
 	RenameNoteRewritingLinksIn(ctx context.Context, rel, nextTitle string, rewrite func(path string) bool) (vault.NoteMeta, error)
 }
+
+// serverScopedRenamer is a server that can do the same, for the notes named to it.
+// It refuses a rename that would not end at nextPath. A server rewrites links itself,
+// so only one that says it supports this may be asked: an older one ignores the limit
+// and writes into notes the client cannot see (ZenNotes/znserver#123).
+type serverScopedRenamer interface {
+	RenameNoteWithin(ctx context.Context, rel, nextTitle, nextPath string, rewriteLinksIn []string) (vault.NoteMeta, error)
+}
+
+var errServerRewritesEveryNote = errors.New("Renaming notes is not available to an assistant that sees only part of the vault until this ZenNotes server is updated: the server rewrites links in every note, including ones this assistant cannot see.")
 
 // errRecordPageStaysPut is the refusal for taking a record page out of step with its
 // database. The database's schema names its pages and a row's title follows the
@@ -823,18 +836,38 @@ func (sb *scopedBackend) RenameNote(ctx context.Context, rel, nextTitle string) 
 		return vault.NoteMeta{}, err
 	}
 	v, _ := sb.load(ctx)
-	next := path.Join(path.Dir(meta.Path), vault.SanitizeTitle(nextTitle)+".md")
+	title := vault.SanitizeTitle(nextTitle)
+	ext := ".md"
+	if strings.EqualFold(path.Ext(meta.Path), ".excalidraw") {
+		ext = ".excalidraw" // a server lists drawings as notes
+	}
+	next := path.Join(path.Dir(meta.Path), title+ext)
 	if !v.visible(next) {
 		return vault.NoteMeta{}, errors.New("This assistant cannot give the note that name.")
 	}
 	if !sb.scope.Restricted() {
 		return sb.inner.RenameNote(ctx, meta.Path, nextTitle)
 	}
-	renamer, ok := sb.inner.(linkScopedRenamer)
-	if !ok {
-		return vault.NoteMeta{}, errors.New("Renaming notes on a ZenNotes server is not available to an assistant that sees only part of the vault: the server rewrites links in every note, including ones this assistant cannot see.")
+	if renamer, ok := sb.inner.(linkScopedRenamer); ok {
+		return renamer.RenameNoteRewritingLinksIn(ctx, meta.Path, nextTitle, v.visible)
 	}
-	return renamer.RenameNoteRewritingLinksIn(ctx, meta.Path, nextTitle, v.visible)
+	renamer, ok := sb.inner.(serverScopedRenamer)
+	if !ok || sb.capabilities["supportsScopedNoteRename"] != true {
+		return vault.NoteMeta{}, errServerRewritesEveryNote
+	}
+	// Only notes the view holds, so never one that is a link: a write to it would land
+	// in whatever it names. Which links point at the note is for the server to resolve.
+	linking := []string{}
+	for _, n := range v.notes {
+		if len(n.Wikilinks) > 0 {
+			linking = append(linking, n.Path)
+		}
+	}
+	renamed, err := renamer.RenameNoteWithin(ctx, meta.Path, title, next, linking)
+	if remote.StatusOf(err) == http.StatusConflict {
+		return vault.NoteMeta{}, fmt.Errorf("A note named %q already exists in %s", title, meta.Folder)
+	}
+	return renamed, err
 }
 
 func (sb *scopedBackend) MoveNote(ctx context.Context, rel string, folder vault.NoteFolder, subpath string) (vault.NoteMeta, error) {

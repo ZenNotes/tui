@@ -463,6 +463,16 @@ func (c *Client) RenameNote(ctx context.Context, rel, nextTitle string) (vault.N
 	return c.noteResult(ctx, "/api/notes/rename", map[string]any{"path": rel, "title": nextTitle})
 }
 
+// RenameNoteWithin renames a note only if it ends at nextPath, and lets links follow
+// the new name only in the notes rewriteLinksIn names. A server without
+// supportsScopedNoteRename ignores both limits, so ask it first.
+func (c *Client) RenameNoteWithin(ctx context.Context, rel, nextTitle, nextPath string, rewriteLinksIn []string) (vault.NoteMeta, error) {
+	return c.noteResult(ctx, "/api/notes/rename", map[string]any{
+		"path": rel, "title": nextTitle,
+		"scope": map[string]any{"path": nextPath, "rewriteLinksIn": rewriteLinksIn},
+	})
+}
+
 func (c *Client) MoveNote(ctx context.Context, rel string, folder vault.NoteFolder, subpath string) (vault.NoteMeta, error) {
 	return c.noteResult(ctx, "/api/notes/move", map[string]any{"path": rel, "targetFolder": folder, "targetSubpath": subpath})
 }

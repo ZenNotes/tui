@@ -166,6 +166,13 @@ func (r *Remote) RenameNote(ctx context.Context, rel, nextTitle string) (vault.N
 	return meta, nil
 }
 
+// RenameNoteWithin is RenameNote for a client that sees part of the vault. The server
+// must support it (supportsScopedNoteRename). A database's record page is not renamed
+// under a path scope, so there is no row to follow.
+func (r *Remote) RenameNoteWithin(ctx context.Context, rel, nextTitle, nextPath string, rewriteLinksIn []string) (vault.NoteMeta, error) {
+	return r.client.RenameNoteWithin(ctx, rel, nextTitle, nextPath, rewriteLinksIn)
+}
+
 func (r *Remote) MoveNote(ctx context.Context, rel string, folder vault.NoteFolder, subpath string) (vault.NoteMeta, error) {
 	return r.client.MoveNote(ctx, rel, folder, subpath)
 }

@@ -22,7 +22,7 @@ znserver serves `/mcp` itself, off by default, with the same tools and scope rul
 **Cost:** the server binary grows from 8.4 to 11.2 MiB (3.4 to 4.4 MiB compressed), and znserver
 pins a `tui` version, so an MCP fix needs a server release.
 
-**Limits in this version:** a path-scoped client is not offered note renames or attachment reads,
+**Limits in this version:** a path-scoped client is not offered attachment reads,
 renames, moves or copies, and MCP edits are not offered for agent edit review. All of that already
 applies to `zn mcp` against a server, and can be added to the server later (section 10).
 
@@ -329,7 +329,7 @@ later if someone wants a local vault over HTTP. Nothing here needs it.
 | Before release | Independent security review | |
 | Before release | The steps under "The order this requires" in section 7 | tui, znserver |
 | Before release | Docs on the website and in the in-app manual; answer both issues | website, zennotes |
-| Later | Scoped renames: a way for the server to limit its link rewrite to visible notes | znserver, tui |
+| Done | Scoped renames: the server limits its link rewrite to visible notes ([znserver#123](https://github.com/ZenNotes/znserver/issues/123)) | znserver, tui |
 | Later | Agent edit review in the server | znserver |
 | Later | Settings screen for credentials; `profile` entries; OAuth | all |
 

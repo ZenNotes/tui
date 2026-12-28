@@ -103,7 +103,7 @@ var scopeServerDifferences = []scopeContractDifference{
 	},
 	{
 		Case: "asset-writes-stay-inside-the-scope", Call: 6, Tool: "rename_asset",
-		Why:    "a server rewrites links to a file in every note itself, as it does for a note",
+		Why:    "a server rewrites links to a file in every note itself",
 		Expect: scopeContractExpect{Error: ptr(scopeServerNoMoves)},
 		Exists: []string{"assets/pic.png"},
 		Absent: []string{"assets/photo.png"},
@@ -128,7 +128,7 @@ var scopeServerDifferences = []scopeContractDifference{
 	},
 	{
 		Case: "a-rewrite-does-not-show-a-hidden-file-of-the-same-name", Call: 0, Tool: "rename_asset",
-		Why:    "a server rewrites links to a file in every note itself, as it does for a note",
+		Why:    "a server rewrites links to a file in every note itself",
 		Expect: scopeContractExpect{Error: ptr(scopeServerNoMoves)},
 		Exists: []string{"Shared/pic.png"},
 		Absent: []string{"Shared/new.png"},
@@ -138,17 +138,6 @@ var scopeServerDifferences = []scopeContractDifference{
 		Case: "a-move-cannot-land-on-a-denied-name", Call: 0, Tool: "move_asset",
 		Why:    "the same refusal, for a move",
 		Expect: scopeContractExpect{Error: ptr(scopeServerNoMoves)},
-	},
-	{
-		Case: "writes-stay-inside-the-scope",
-		Call: 15,
-		Tool: "rename_note",
-		Why:  "a server rewrites inbound links in every note itself, so a client that sees part of the vault cannot rename there",
-		Expect: scopeContractExpect{
-			Error: ptr("Renaming notes on a ZenNotes server is not available to an assistant that sees only part of the vault: the server rewrites links in every note, including ones this assistant cannot see."),
-		},
-		Exists: []string{"Projects/Plan.md"},
-		Absent: []string{"Projects/Plan B.md"},
 	},
 	{
 		Case: "vault-info-names-no-absolute-paths-or-deny-entries",
@@ -239,6 +228,79 @@ func TestScopedServerHidesLinkedNotes(t *testing.T) {
 	if err != nil || !strings.Contains(string(got), "private needle") {
 		t.Errorf("the hidden note was changed: %q (%v)", got, err)
 	}
+}
+
+// ZenNotes/znserver#123: a server's rename follows links only in notes the client
+// sees. A hidden note keeps its link, and so does one a shared folder links to, since
+// a write to that link would land in the hidden note.
+func TestScopedServerRenameStaysInScope(t *testing.T) {
+	scopeServerBinary(t)
+	for name, run := range scopedRenameServers() {
+		t.Run(name, func(t *testing.T) {
+			root := filepath.Join(t.TempDir(), "vault")
+			for rel, body := range map[string]string{
+				".zennotes/vault.json":   `{"primaryNotesLocation":"root"}`,
+				"Projects/Plan.md":       "# Plan\n",
+				"Projects/Run.md":        "see [[Plan|the plan]]\n",
+				"Projects/Taken.md":      "taken\n",
+				"Projects/Secret.md":     "secret\n",
+				"Journal/Diary.md":       "private [[Plan]]\n",
+				"Journal/ThroughLink.md": "linked [[Plan]]\n",
+			} {
+				abs := filepath.Join(root, filepath.FromSlash(rel))
+				if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(abs, []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Symlink(filepath.FromSlash("../Journal/ThroughLink.md"), filepath.Join(root, "Projects", "alias.md")); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+			cs := run(t, root, testScope(t, "write", []string{"Projects"}, []string{"Projects/Secret.md"}))
+			unchanged := func() {
+				t.Helper()
+				if got := readFile(t, root, "Journal/Diary.md"); got != "private [[Plan]]\n" {
+					t.Errorf("the hidden note was written: %q", got)
+				}
+				if got := readFile(t, root, "Journal/ThroughLink.md"); got != "linked [[Plan]]\n" {
+					t.Errorf("a hidden note was written through its link: %q", got)
+				}
+			}
+			for title, want := range map[string]string{
+				"Taken":  `Error: A note named "Taken" already exists in inbox`,
+				"Secret": "Error: This assistant cannot give the note that name.",
+			} {
+				if got, failed := contractCall(cs, "rename_note", map[string]any{"path": "Projects/Plan.md", "newTitle": title}); !failed || got != want {
+					t.Errorf("to %s: got %q, want %q", title, got, want)
+				}
+			}
+			if !exists(root, "Projects/Plan.md") || exists(root, "Projects/Taken 2.md") || exists(root, "Projects/Secret 2.md") {
+				t.Error("a refused rename moved the note")
+			}
+			unchanged()
+
+			// `/` is a dash to zn and nothing to the server: the name zn checked wins.
+			mustCall(t, cs, "rename_note", map[string]any{"path": "Projects/Plan.md", "newTitle": "Plan a/b"})
+			if !exists(root, "Projects/Plan a-b.md") || exists(root, "Projects/Plan.md") {
+				t.Error("the note is not at its new name")
+			}
+			if got := readFile(t, root, "Projects/Run.md"); got != "see [[Plan a-b|the plan]]\n" {
+				t.Errorf("a shared note's link did not follow: %q", got)
+			}
+			unchanged()
+		})
+	}
+}
+
+// scopedRenameServers are the ways a scoped client reaches a server.
+func scopedRenameServers() map[string]func(*testing.T, string, *Scope) *sdk.ClientSession {
+	out := map[string]func(*testing.T, string, *Scope) *sdk.ClientSession{"zn mcp --server": runScopedOnServer}
+	if os.Getenv("ZENNOTES_SERVER_MCP_CONTRACT_BINARY") != "" {
+		out["/mcp"] = runScopedOnHTTPMCP
+	}
+	return out
 }
 
 // The fixture's refusal comes from zn, which looks before it writes, so it
