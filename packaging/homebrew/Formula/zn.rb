@@ -5,23 +5,23 @@ class Zn < Formula
 
   on_macos do
     on_arm do
-      url "https://github.com/ZenNotes/tui/releases/download/v0.25.0/zn_0.25.0_darwin_arm64.tar.gz"
-      sha256 "520b1f5e5b5c932282b4b1aae7bbf38ab1b971229d90a3585b3e5ea78d60995f"
+      url "https://github.com/ZenNotes/tui/releases/download/v0.25.1/zn_0.25.1_darwin_arm64.tar.gz"
+      sha256 "4ba0e0bb97fbae7d23c552c1e99f1051896612d77235151d2b41a1bb752614c9"
     end
     on_intel do
-      url "https://github.com/ZenNotes/tui/releases/download/v0.25.0/zn_0.25.0_darwin_amd64.tar.gz"
-      sha256 "c938a8fc086bf8bd27bf51e460614667de59984901cf0e284a84ccc85c57baa5"
+      url "https://github.com/ZenNotes/tui/releases/download/v0.25.1/zn_0.25.1_darwin_amd64.tar.gz"
+      sha256 "e7b8b547e43c901caca6bd7875b606061b023b9d0e5a9d86580ed07add72112c"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/ZenNotes/tui/releases/download/v0.25.0/zn_0.25.0_linux_arm64.tar.gz"
-      sha256 "273dfca90a77c55904566edce1f5d99aa50a3fe28e5953264aaa13ae25751090"
+      url "https://github.com/ZenNotes/tui/releases/download/v0.25.1/zn_0.25.1_linux_arm64.tar.gz"
+      sha256 "2fa0eeaeb371462c65d4b27c31e13a3ab49288533047f9e19fb67febbfebc051"
     end
     on_intel do
-      url "https://github.com/ZenNotes/tui/releases/download/v0.25.0/zn_0.25.0_linux_amd64.tar.gz"
-      sha256 "e5770fb2416f58b7c1a7f12a0f6a9669dd185d6839fd6913d254061a8ba200d5"
+      url "https://github.com/ZenNotes/tui/releases/download/v0.25.1/zn_0.25.1_linux_amd64.tar.gz"
+      sha256 "299e5d9a5ac60a09504830bb58a1a12a6fcae14ffb2988c52c73c519729d638b"
     end
   end
 
