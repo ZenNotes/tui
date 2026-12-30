@@ -1167,7 +1167,8 @@ func (sb *scopedBackend) SearchText(ctx context.Context, query string, limit int
 	// Answers wait in memory until a client reads them, and a client on another machine
 	// can choose not to.
 	if sb.hosted {
-		limit = min(limit, hostedSearchLimit)
+		// One past the limit is how the tool learns that there are more.
+		limit = min(limit, hostedSearchLimit+1)
 	}
 	// Asking for everything holds every match in memory, on a server several times
 	// over. With nothing to filter, the limit is all it takes. Otherwise, ask for more

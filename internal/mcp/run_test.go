@@ -115,7 +115,8 @@ func callTool(t *testing.T, cs *sdk.ClientSession, name string, args map[string]
 	}
 	var text strings.Builder
 	for _, c := range res.Content {
-		if tc, ok := c.(*sdk.TextContent); ok {
+		// The note after a list that a limit cut short is TestAListThatWasCutShortSaysSo's.
+		if tc, ok := c.(*sdk.TextContent); ok && !strings.HasPrefix(tc.Text, "Only ") {
 			text.WriteString(tc.Text)
 		}
 	}

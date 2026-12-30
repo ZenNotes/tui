@@ -204,6 +204,48 @@ func clampedLimit(limit float64) int {
 	return int(limit)
 }
 
+// cutShort is a list a limit stopped early. The list is sent as it always was, and
+// the note after it, in a text of its own: without one, twenty results of thirty
+// read as all there are (ZenNotes/zennotes#1208).
+type cutShort struct {
+	list any
+	note string
+}
+
+// limited is capped, with a note when it left something out.
+func limited[T any](items []T, limit float64, what string) any {
+	kept := capped(items, limit)
+	if len(kept) == len(items) {
+		return kept
+	}
+	return cutShort{kept, fmt.Sprintf("Only %d of %d %s are listed. Pass a higher limit for the rest.", len(kept), len(items), what)}
+}
+
+// searchText asks for one match more than the limit, which is how it knows that
+// there are more without reading the rest of the vault.
+func searchText(ctx context.Context, b Backend, query string, limit int) (any, error) {
+	if limit <= 0 {
+		limit = 80
+	}
+	advice := "Pass a higher limit for the rest."
+	if sb, ok := b.(*scopedBackend); ok && sb.hosted && limit >= hostedSearchLimit {
+		limit = hostedSearchLimit
+		advice = "That is the most one search returns, so use a narrower query for the rest."
+	}
+	ask := limit
+	if ask < math.MaxInt32 {
+		ask++
+	}
+	matches, err := b.SearchText(ctx, query, ask)
+	if err != nil {
+		return nil, err
+	}
+	if len(matches) <= limit {
+		return matches, nil
+	}
+	return cutShort{matches[:limit], fmt.Sprintf("Only the first %d matching lines are listed, and there are more. %s", limit, advice)}, nil
+}
+
 func sortByUpdated(notes []vault.NoteMeta) {
 	sort.SliceStable(notes, func(i, j int) bool { return notes[i].UpdatedAt > notes[j].UpdatedAt })
 }
@@ -394,7 +436,7 @@ func coreTools() []toolDef {
 					notes = append(notes, n)
 				}
 				sortByUpdated(notes)
-				return capped(notes, limit), nil
+				return limited(notes, limit, "matching notes"), nil
 			},
 		},
 		{
@@ -718,7 +760,7 @@ func coreTools() []toolDef {
 		{
 			name:        "search_text",
 			description: "Full-text search across live notes (inbox/quick/archive). Returns line-level matches with path, line number, and preview. Cheap first step when the user says \"find\" or \"where did I write\".",
-			schema:      `{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"number"}},"required":["query"]}`,
+			schema:      `{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"number","description":"Cap the number of matching lines returned. Default: 80."}},"required":["query"]}`,
 			handler: func(ctx context.Context, a args, b Backend) (any, error) {
 				query, err := a.requireString("query")
 				if err != nil {
@@ -731,13 +773,13 @@ func coreTools() []toolDef {
 				if !has {
 					limit = 80
 				}
-				return b.SearchText(ctx, query, clampedLimit(limit))
+				return searchText(ctx, b, query, clampedLimit(limit))
 			},
 		},
 		{
 			name:        "search_by_title",
 			description: "Fuzzy-match notes by title (case-insensitive substring). Good for \"open my note about …\".",
-			schema:      `{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"number"}},"required":["query"]}`,
+			schema:      `{"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"number","description":"Cap the number of notes returned, the last updated first. Default: 20."}},"required":["query"]}`,
 			handler: func(ctx context.Context, a args, b Backend) (any, error) {
 				query, err := a.requireString("query")
 				if err != nil {
@@ -762,13 +804,13 @@ func coreTools() []toolDef {
 					}
 				}
 				sortByUpdated(matches)
-				return capped(matches, limit), nil
+				return limited(matches, limit, "matching notes"), nil
 			},
 		},
 		{
 			name:        "search_by_tag",
 			description: "Find notes carrying a specific inline #tag. Tags are case-insensitive; pass the name with or without the leading #.",
-			schema:      `{"type":"object","properties":{"tag":{"type":"string"},"limit":{"type":"number"}},"required":["tag"]}`,
+			schema:      `{"type":"object","properties":{"tag":{"type":"string"},"limit":{"type":"number","description":"Cap the number of notes returned, the last updated first. Default: 200."}},"required":["tag"]}`,
 			handler: func(ctx context.Context, a args, b Backend) (any, error) {
 				raw, err := a.requireString("tag")
 				if err != nil {
@@ -794,7 +836,7 @@ func coreTools() []toolDef {
 					}
 				}
 				sortByUpdated(matches)
-				return capped(matches, limit), nil
+				return limited(matches, limit, "matching notes"), nil
 			},
 		},
 		{
@@ -935,7 +977,7 @@ func coreTools() []toolDef {
 				if limit, has, err := a.optionalNumber("limit"); err != nil {
 					return nil, err
 				} else if has {
-					out = capped(out, limit)
+					return limited(out, limit, "matching tasks"), nil
 				}
 				return out, nil
 			},
@@ -1412,15 +1454,23 @@ func BuildServer(opts Options) *sdk.Server {
 			if built, ok := result.(*sdk.CallToolResult); ok {
 				return built, nil
 			}
+			cut, isCut := result.(cutShort)
+			if isCut {
+				result = cut.list
+			}
 			payload, err := Payload(result)
 			if err != nil {
 				return errorResult("Error: " + err.Error()), nil
+			}
+			content := []sdk.Content{&sdk.TextContent{Text: payload}}
+			if isCut {
+				content = append(content, &sdk.TextContent{Text: cut.note})
 			}
 			// Only now can the assistant be told, so only now does the session move.
 			if move != nil {
 				vaults.finishMove(move)
 			}
-			return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: payload}}}, nil
+			return &sdk.CallToolResult{Content: content}, nil
 		})
 	}
 	return server

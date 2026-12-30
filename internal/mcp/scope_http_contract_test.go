@@ -989,6 +989,10 @@ func TestHTTPMCPSearchHasACeiling(t *testing.T) {
 		if len(matches) != hostedSearchLimit {
 			t.Errorf("scope %v: %d matches", scope, len(matches))
 		}
+		res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "search_text", Arguments: map[string]any{"query": "needle", "limit": 1e8}})
+		if err != nil || len(res.Content) != 2 || !strings.Contains(res.Content[1].(*sdk.TextContent).Text, "narrower query") {
+			t.Errorf("scope %v: the ceiling is not mentioned: %v %+v", scope, err, res.Content[1:])
+		}
 	}
 }
 
