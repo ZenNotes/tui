@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -509,12 +508,12 @@ func (a *App) deleteTagConfirm(tag string) {
 	})
 }
 
-// rewriteTag replaces a tag token outside code in every note carrying it.
+// rewriteTag renames a tag in every note carrying it, or removes it when next
+// is empty. vault.RewriteTag does the matching.
 func (a *App) rewriteTag(tag, next string) int {
 	if a.idx == nil {
 		return 0
 	}
-	re := regexp.MustCompile(`(?i)(^|[^\p{L}\p{N}_/])#` + regexp.QuoteMeta(tag) + `\b`)
 	count := 0
 	for _, n := range a.idx.notes {
 		has := false
@@ -527,16 +526,7 @@ func (a *App) rewriteTag(tag, next string) int {
 			continue
 		}
 		err := a.mutateNote(n.Path, func(body string) (string, bool) {
-			out := rewriteOutsideCode(body, func(text string) string {
-				return re.ReplaceAllStringFunc(text, func(m string) string {
-					loc := re.FindStringSubmatchIndex(m)
-					prefix := m[loc[2]:loc[3]]
-					if next == "" {
-						return strings.TrimRight(prefix, " ")
-					}
-					return prefix + "#" + next
-				})
-			})
+			out := vault.RewriteTag(body, tag, next)
 			return out, out != body
 		})
 		if err == nil {
@@ -545,29 +535,6 @@ func (a *App) rewriteTag(tag, next string) int {
 	}
 	a.refreshIndex()
 	return count
-}
-
-// rewriteOutsideCode applies fn to the non-code portions of a note.
-func rewriteOutsideCode(body string, fn func(string) string) string {
-	lines := strings.Split(body, "\n")
-	inFence := false
-	for i, line := range lines {
-		if fenceRe.MatchString(line) {
-			inFence = !inFence
-			continue
-		}
-		if inFence {
-			continue
-		}
-		parts := strings.Split(line, "`")
-		for j := range parts {
-			if j%2 == 0 {
-				parts[j] = fn(parts[j])
-			}
-		}
-		lines[i] = strings.Join(parts, "`")
-	}
-	return strings.Join(lines, "\n")
 }
 
 func (a *App) copyText(text string) {

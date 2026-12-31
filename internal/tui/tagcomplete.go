@@ -46,7 +46,9 @@ type tagMenu struct {
 }
 
 func isTagRune(r rune) bool {
-	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '/' || r == '-'
+	// Vowel signs and the zero-width joiners sit inside words (`#काम`).
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) || r == '\u200c' || r == '\u200d' ||
+		r == '_' || r == '/' || r == '-'
 }
 
 // hashTagToken finds the `#query` that ends at the cursor: a '#' at the

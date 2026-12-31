@@ -16,7 +16,7 @@ import (
 var (
 	fenceLineRe  = regexp.MustCompile("^[ \t]*(`{3,}|~{3,})(.*)$")
 	inlineCodeRe = regexp.MustCompile("`[^`\n]*`")
-	tagRe        = regexp.MustCompile(`(?:^|\s)#(\p{L}[\p{L}\d_/-]*)`)
+	tagRe        = regexp.MustCompile(`(?:^|\s)#(\p{L}[\p{L}` + wordMarks + `\d_/-]*)`)
 	wikilinkRe   = regexp.MustCompile(`(!?)\[\[([^\]|]+?)(?:\\?\|[^\]]+)?\]\]`)
 	linkRe       = regexp.MustCompile(`(!?)\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)`)
 	embedRe      = regexp.MustCompile(`!\[\[([^\]|]+?)(?:\\?\|[^\]]+)?\]\]`)
@@ -37,6 +37,11 @@ var (
 	h1LineRe      = regexp.MustCompile(`^( {0,3})#(?:[ \t].*)?$`)
 )
 
+// wordMarks are the characters inside a word that are not letters: vowel signs
+// and other combining marks, and the two zero-width joiners. Without them
+// `#काम` reads as `#क`. The app writes them `\p{M}\p{Join_C}` (@shared/tag-scan).
+const wordMarks = `\p{M}\x{200C}\x{200D}`
+
 var attachmentExts = map[string]bool{
 	".apng": true, ".avif": true, ".gif": true, ".jpeg": true, ".jpg": true,
 	".png": true, ".svg": true, ".webp": true, ".pdf": true,
@@ -52,6 +57,18 @@ func StripCodeContent(body string) string {
 		return body
 	}
 	lines := strings.Split(body, "\n")
+	for i, fenced := range fencedLines(lines) {
+		if fenced {
+			lines[i] = " "
+		}
+	}
+	return inlineCodeRe.ReplaceAllString(strings.Join(lines, "\n"), " ")
+}
+
+// fencedLines reports which lines belong to a fenced code block, the fence
+// lines included.
+func fencedLines(lines []string) []bool {
+	out := make([]bool, len(lines))
 	inFence := false
 	var fenceChar byte
 	fenceLen := 0
@@ -66,20 +83,18 @@ func StripCodeContent(body string) string {
 					inFence = true
 					fenceChar = char
 					fenceLen = len(marker)
-					lines[i] = " "
+					out[i] = true
 					continue
 				}
 			} else if char == fenceChar && len(marker) >= fenceLen && strings.TrimSpace(rest) == "" {
 				inFence = false
-				lines[i] = " "
+				out[i] = true
 				continue
 			}
 		}
-		if inFence {
-			lines[i] = " "
-		}
+		out[i] = inFence
 	}
-	return inlineCodeRe.ReplaceAllString(strings.Join(lines, "\n"), " ")
+	return out
 }
 
 // Frontmatter splits a leading `---` block off the body. ok is false when

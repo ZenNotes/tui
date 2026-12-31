@@ -112,7 +112,7 @@ var (
 	listLineRe    = regexp.MustCompile(`^\s*(?:[-*+]|\d+[.)])\s+`)
 	blankRe       = regexp.MustCompile(`^\s*$`)
 	wikiTokenRe   = regexp.MustCompile(`⟦([^⟧]*)⟧`)
-	renderedTagRe = regexp.MustCompile(`(^|[\s(])(#[\p{L}\p{N}_][\p{L}\p{N}_/-]*)`)
+	renderedTagRe = regexp.MustCompile(`(^|[\s(])(#[\p{L}\p{N}_][\p{L}\p{N}\p{M}\x{200C}\x{200D}_/-]*)`)
 	renderedMeta  = regexp.MustCompile(`(^|\s)(due:\S+|!(?:high|med|low)\b|@[\w-]+(?::\S+)?|scheduled:\S+)`)
 	sgrRe         = regexp.MustCompile(`\x1b\[[0-9;]*m`)
 	taskStateRe   = regexp.MustCompile(`(?m)^(\s*)([-*+]|\d+[.)])\s+\[([/>\-])\]\s?(.*)$`)
@@ -416,7 +416,7 @@ func (a *App) postStyleRow(row string) string {
 		row = styleInline(row, regexp.MustCompile(`(⟦([^⟧]*)⟧)`), 1, th.Link, false)
 	}
 	if strings.Contains(row, "#") {
-		row = styleInline(row, regexp.MustCompile(`(?:^|[\s(])(#[\p{L}\p{N}_][\p{L}\p{N}_/-]*)`), 1, th.Tag, true)
+		row = styleInline(row, regexp.MustCompile(`(?:^|[\s(])(#[\p{L}\p{N}_][\p{L}\p{N}\p{M}\x{200C}\x{200D}_/-]*)`), 1, th.Tag, true)
 	}
 	if strings.Contains(row, "due:") || strings.Contains(row, "!") || strings.Contains(row, "@") || strings.Contains(row, "scheduled:") {
 		row = styleInline(row, regexp.MustCompile(`(?:^|\s)(due:\S+|!(?:high|med|low)\b|@[\w-]+(?::\S+)?|scheduled:\S+)`), 1, lipgloss.NewStyle().Foreground(th.Purple), true)

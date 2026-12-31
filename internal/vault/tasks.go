@@ -26,7 +26,7 @@ var (
 	inlinePriorityRe = regexp.MustCompile(`(?i)(?:^|\s)!(high|med|medium|low|h|m|l)\b`)
 	inlineWaitingRe  = regexp.MustCompile(`(?i)(?:^|\s)@waiting\b`)
 	inlineFieldRe    = regexp.MustCompile(`(?i)(?:^|\s)@([a-z][a-z0-9_-]*):([\p{L}\d][\p{L}\d/_-]*)`)
-	inlineTagRe      = regexp.MustCompile(`(?:^|\s)#([\p{L}\d][\p{L}\d/_-]*)`)
+	inlineTagRe      = regexp.MustCompile(`(?:^|\s)#([\p{L}\d][\p{L}` + wordMarks + `\d/_-]*)`)
 	isoDateRe        = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 	priorityTokenRe  = regexp.MustCompile(`(?i)(^|\s)!(?:high|med|medium|low|h|m|l)\b`)
 	dueTokenRe       = regexp.MustCompile(`(?i)(^|\s)due:\s*\S+`)
