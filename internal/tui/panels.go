@@ -357,11 +357,9 @@ func (p *calendarPanel) handleKey(a *App, k vim.Key) {
 	case k.Is("up") || (a.listKeyAllowed(k) && k.IsRune('k')):
 		move(p.day.AddDate(0, 0, -7))
 	case k.Is("pgup") || (a.listKeyAllowed(k) && (k.IsRune('[') || k.IsRune('H'))):
-		p.month = p.month.AddDate(0, -1, 0)
-		move(p.day.AddDate(0, -1, 0))
+		move(addMonths(p.day, -1))
 	case k.Is("pgdn") || (a.listKeyAllowed(k) && (k.IsRune(']') || k.IsRune('L'))):
-		p.month = p.month.AddDate(0, 1, 0)
-		move(p.day.AddDate(0, 1, 0))
+		move(addMonths(p.day, 1))
 	case a.listKeyAllowed(k) && (k.IsRune('t') || k.IsRune('T')):
 		now := time.Now()
 		p.month = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.Local)

@@ -1241,11 +1241,9 @@ func (v *tasksView) calendarKey(a *App, k vim.Key) bool {
 	case a.bound(k, "nav.halfPageDown"):
 		v.pageDay(a, 1)
 	case k.IsRune('[') || k.IsRune('H'):
-		v.month = v.month.AddDate(0, -1, 0)
-		v.selectDay(a, v.day.AddDate(0, -1, 0))
+		v.selectDay(a, addMonths(v.day, -1))
 	case k.IsRune(']') || k.IsRune('L'):
-		v.month = v.month.AddDate(0, 1, 0)
-		v.selectDay(a, v.day.AddDate(0, 1, 0))
+		v.selectDay(a, addMonths(v.day, 1))
 	case k.IsRune('t') || k.IsRune('T'):
 		now := calendarNow()
 		v.month = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.Local)
@@ -1292,8 +1290,7 @@ func (v *tasksView) pageDay(a *App, dir int) {
 	case calDay:
 		v.selectDay(a, v.day.AddDate(0, 0, dir))
 	default:
-		v.month = v.month.AddDate(0, dir, 0)
-		v.selectDay(a, v.day.AddDate(0, dir, 0))
+		v.selectDay(a, addMonths(v.day, dir))
 	}
 }
 

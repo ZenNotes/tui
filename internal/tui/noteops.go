@@ -592,7 +592,7 @@ func shiftPeriod(kind periodic.Kind, date time.Time, offset int) time.Time {
 	case periodic.Weekly:
 		return date.AddDate(0, 0, 7*offset)
 	case periodic.Monthly:
-		return date.AddDate(0, offset, 0)
+		return addMonths(date, offset)
 	}
 	return date.AddDate(0, 0, offset)
 }

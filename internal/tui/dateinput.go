@@ -6,6 +6,15 @@ import (
 	"time"
 )
 
+// addMonths steps whole months and keeps the day, or takes the month's last day
+// when it has no such day: Dec 31 less a month is Nov 30. AddDate alone answers
+// Nov 31, which it reads as Dec 1, so "previous month" stayed where it was.
+func addMonths(day time.Time, n int) time.Time {
+	last := time.Date(day.Year(), day.Month()+time.Month(n)+1, 0, 0, 0, 0, 0, day.Location())
+	return time.Date(last.Year(), last.Month(), min(day.Day(), last.Day()),
+		day.Hour(), day.Minute(), day.Second(), day.Nanosecond(), day.Location())
+}
+
 // parseDateInput accepts what a person types into a date cell: an ISO
 // date, today/tomorrow/yesterday, a weekday name (the coming one), or a
 // relative offset like +3d, -1w, +2m. It returns the ISO form. Empty input
@@ -27,7 +36,7 @@ func parseDateInput(text string, now time.Time) (string, bool) {
 	case "next week":
 		return day(today.AddDate(0, 0, 7)), true
 	case "next month":
-		return day(today.AddDate(0, 1, 0)), true
+		return day(addMonths(today, 1)), true
 	}
 	for _, layout := range []string{"2006-01-02", "2006-1-2", "2006/01/02", "2006/1/2", "Jan 2 2006", "January 2 2006", "2 Jan 2006", "02.01.2006"} {
 		if t, err := time.Parse(layout, text); err == nil {
@@ -68,9 +77,9 @@ func parseDateInput(text string, now time.Time) (string, bool) {
 			case 'w':
 				return day(today.AddDate(0, 0, 7*n)), true
 			case 'm':
-				return day(today.AddDate(0, n, 0)), true
+				return day(addMonths(today, n)), true
 			case 'y':
-				return day(today.AddDate(n, 0, 0)), true
+				return day(addMonths(today, 12*n)), true
 			}
 		}
 	}
