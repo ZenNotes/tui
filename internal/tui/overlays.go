@@ -322,7 +322,8 @@ func (p *palette) render(a *App, w, h int) string {
 			text = highlightMatch(th, text, q)
 		}
 		if it.detail != "" {
-			room := avail - cellWidth(text) - 2
+			// The styling of a highlighted match takes no cells.
+			room := avail - lipgloss.Width(text) - 2
 			if room > 6 {
 				text += "  " + th.Muted.Render(truncateCells(it.detail, room))
 			}
