@@ -193,18 +193,24 @@ var (
 	anyLink     = regexp.MustCompile(`\[\[([\s\S]*?)\]\]`)
 )
 
-// noteTarget reads one note target: `[[Target]]` or a bare title or path. What a
-// link cannot hold would break the cell it is written into; the error names the
-// value as the client wrote it (shownAs).
-func noteTarget(f database.Field, raw, shownAs string) (string, error) {
-	target := strings.TrimSpace(raw)
-	if m := wrappedLink.FindStringSubmatch(target); m != nil {
-		target = strings.TrimSpace(m[1])
+// noteLinkText reads what one note link holds: `[[Target]]` or a bare title or
+// path, either with the text to show after a bar (`Target|text`, which a Markdown
+// table writes as `Target\|text`). What a link cannot hold would break the cell it
+// is written into; the error names the value as the client wrote it (shownAs).
+func noteLinkText(f database.Field, raw, shownAs string) (string, error) {
+	text := strings.TrimSpace(raw)
+	if m := wrappedLink.FindStringSubmatch(text); m != nil {
+		text = strings.TrimSpace(m[1])
 	}
-	if strings.ContainsAny(target, "[]|\r\n") {
+	target, label, labeled := strings.Cut(text, "|")
+	if labeled {
+		target = strings.TrimSuffix(target, `\`)
+	}
+	link := database.NoteLink{Target: strings.TrimSpace(target), Label: strings.TrimSpace(label)}
+	if strings.ContainsAny(text, "[]\r\n") || (link.Target == "" && labeled) {
 		return "", fmt.Errorf("%s takes note titles or paths, not %q.", f.Name, shownAs)
 	}
-	return target, nil
+	return link.Text(), nil
 }
 
 // itemText is one item of a list, which must itself be one value. A null item is
@@ -331,13 +337,13 @@ func cellFor(f database.Field, v any) (string, []string, error) {
 		case !isList && v != nil:
 			raw = textOf(v)
 		}
-		target, err := noteTarget(f, raw, raw)
-		if err != nil || target == "" {
+		link, err := noteLinkText(f, raw, raw)
+		if err != nil || link == "" {
 			return "", nil, err
 		}
-		return database.JoinNoteLinks([]string{target}), nil, nil
+		return database.JoinNoteLinks([]string{link}), nil, nil
 	case "noteMulti":
-		var targets []string
+		var links []string
 		switch {
 		case v == nil:
 		case isList:
@@ -346,20 +352,20 @@ func cellFor(f database.Field, v any) (string, []string, error) {
 				if err != nil {
 					return "", nil, err
 				}
-				target, err := noteTarget(f, text, text)
+				link, err := noteLinkText(f, text, text)
 				if err != nil {
 					return "", nil, err
 				}
-				targets = append(targets, target)
+				links = append(links, link)
 			}
 		default:
 			text := textOf(v)
 			if !strings.Contains(text, "[[") {
-				target, err := noteTarget(f, text, text)
+				link, err := noteLinkText(f, text, text)
 				if err != nil {
 					return "", nil, err
 				}
-				targets = []string{target}
+				links = []string{link}
 				break
 			}
 			// A cell's own spelling: links, and nothing else between them.
@@ -367,15 +373,15 @@ func cellFor(f database.Field, v any) (string, []string, error) {
 				return "", nil, fmt.Errorf("%s takes note titles or paths, not %q.", f.Name, text)
 			}
 			for _, m := range anyLink.FindAllStringSubmatch(text, -1) {
-				target, err := noteTarget(f, m[1], text)
+				link, err := noteLinkText(f, m[1], text)
 				if err != nil {
 					return "", nil, err
 				}
-				targets = append(targets, target)
+				links = append(links, link)
 			}
 		}
 		kept := []string{}
-		for _, t := range targets {
+		for _, t := range links {
 			if t != "" {
 				kept = append(kept, t)
 			}
@@ -834,7 +840,7 @@ func databaseTools() []toolDef {
 		},
 		{
 			name:        "create_record",
-			description: "Add a record to a database, as the app's + Row does. `values` maps field names to values: text as a string, number as a number, checkbox as true or false, date as \"YYYY-MM-DD\", select as a string (a new value becomes a new option), multiSelect as a list of strings, note as one title or [[link]], noteMulti as a list of them. Fields left out stay empty. Pass `page: true`, or a `body`, to give the record its page: a note in the database's folder, with the record's values as its properties and the body under its title. Returns the record with its new id.",
+			description: "Add a record to a database, as the app's + Row does. `values` maps field names to values: text as a string, number as a number, checkbox as true or false, date as \"YYYY-MM-DD\", select as a string (a new value becomes a new option), multiSelect as a list of strings, note as one title or [[link]] (`Title|text` shows other text), noteMulti as a list of them. Fields left out stay empty. Pass `page: true`, or a `body`, to give the record its page: a note in the database's folder, with the record's values as its properties and the body under its title. Returns the record with its new id.",
 			schema: `{"type":"object","properties":{` + databaseArg + `,
 "values":{"type":"object","description":"Field names (or ids) to values."},
 "page":{"type":"boolean","description":"Create the record's page too."},
