@@ -537,13 +537,49 @@ func (o *Ops) WriteSchema(csvPath string, doc *Doc) (*Doc, error) {
 		Rows:         doc.Rows,
 	}
 	written.Recalc()
-	if err := o.persistSidecar(rel, normalized); err != nil {
+	schemaPath := SchemaPathFor(rel)
+	var previous *string
+	if schemaPath != "" {
+		var err error
+		if previous, err = o.io.ReadFileTextOrNull(schemaPath); err != nil {
+			return nil, err
+		}
+	}
+	onDisk := normalized.Clone()
+	onDisk.Set("views", append(onDisk.Array("views"), unreadViews(previous)...))
+	if err := o.persistSidecar(rel, onDisk); err != nil {
 		return nil, err
 	}
 	if err := o.io.WriteFile(rel, SerializeRows(written.Rows, fields)); err != nil {
+		// The CSV names its columns, so under a schema with other names it would read
+		// as empty, and the next write would make that so.
+		if previous != nil {
+			_ = o.io.WriteFile(schemaPath, *previous)
+		}
 		return nil, err
 	}
 	return written, nil
+}
+
+// unreadViews are the views of a schema.json whose type this version does not have. A
+// newer one put them there, and a write puts them back as they were.
+func unreadViews(raw *string) []any {
+	if raw == nil {
+		return nil
+	}
+	schema, err := ParseObject(strings.TrimPrefix(*raw, "\ufeff"))
+	if err != nil {
+		return nil
+	}
+	out := []any{}
+	for _, entry := range schema.Array("views") {
+		if o, ok := entry.(*Object); ok {
+			if typ := o.String("type"); typ != "" && typ != "table" && typ != "board" {
+				out = append(out, o)
+			}
+		}
+	}
+	return out
 }
 
 // NewDoc is an empty database that is not on disk yet: an id, a Name field and a

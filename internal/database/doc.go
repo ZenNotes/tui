@@ -278,33 +278,72 @@ func (d *Doc) ComposePageBody(row Row, body string) string {
 	return strings.Join(lines, "\n") + "\n" + strings.TrimLeft(body, "\n")
 }
 
-// PageAfterDesign is a record's page after a change to the fields. Its database
-// properties are written anew, and a property the database did not write is someone's
-// own, so it stays: one call reaches every page. names are the fields as they were.
-// False when a new field has the name of such a property, whose value it would
-// replace. Mirrors pageAfterDesign in the app's shared-domain database-design.ts.
-func (d *Doc) PageAfterDesign(names []string, row Row, text string) (string, bool) {
+// PageProperties are the names a database writes on its record pages: every field but
+// the id and the title. Anything else on a page is a person's own.
+func (d *Doc) PageProperties() []string {
+	names, titleID := []string{}, d.TitleFieldID()
+	for _, f := range d.Fields {
+		if f.ID != d.IDFieldID && f.ID != titleID {
+			names = append(names, f.Name)
+		}
+	}
+	return names
+}
+
+// writesProperty is the one of names that a line of a page's properties sets, or "".
+func writesProperty(line string, names []string) string {
+	for _, name := range names {
+		if strings.HasPrefix(line, name+":") {
+			return name
+		}
+	}
+	return ""
+}
+
+// ownProperties are the lines of a page's properties that are not the database's, whose
+// names are given, and the page's text.
+func ownProperties(text string, names []string) (own []string, body string) {
 	block, body, _ := vault.Frontmatter(text)
-	writes := func(line, name string) bool { return strings.HasPrefix(line, name+":") }
-	own, keep := []string{}, false
+	keep := false
 	for _, line := range strings.Split(block, "\n") {
 		line = strings.TrimSuffix(line, "\r")
-		// An indented line or a list item goes with the property above it.
-		if strings.TrimSpace(line) != "" && !strings.ContainsAny(line[:1], " \t-") {
+		if writesProperty(line, names) != "" {
+			keep = false
+		} else if strings.TrimSpace(line) != "" && !strings.ContainsAny(line[:1], " \t-") {
+			// An indented line or a list item goes with the property above it.
 			keep = true
-			for _, name := range names {
-				keep = keep && !writes(line, name)
-			}
-			for _, f := range d.Fields {
-				if keep && writes(line, f.Name) {
-					return "", false
-				}
-			}
 		}
 		if keep {
 			own = append(own, line)
 		}
 	}
+	return own, body
+}
+
+// TakenProperty is the field whose name is a property someone added to this page, and
+// whose value would take its place, or "". names are the database's properties as they
+// were.
+func (d *Doc) TakenProperty(names []string, text string) string {
+	own, _ := ownProperties(text, names)
+	fields := d.PageProperties()
+	for _, line := range own {
+		if taken := writesProperty(line, fields); taken != "" {
+			return taken
+		}
+	}
+	return ""
+}
+
+// PageAfterDesign is a record's page after a change to the fields. Its database
+// properties are written anew, and a property the database did not write is someone's
+// own, so it stays: one call reaches every page. names are the database's properties as
+// they were. False when a field would take the place of a person's own (TakenProperty).
+// Mirrors pageAfterDesign in the app's shared-domain database-design.ts.
+func (d *Doc) PageAfterDesign(names []string, row Row, text string) (string, bool) {
+	if d.TakenProperty(names, text) != "" {
+		return "", false
+	}
+	own, body := ownProperties(text, names)
 	if len(own) == 0 {
 		return d.ComposePageBody(row, body), true
 	}

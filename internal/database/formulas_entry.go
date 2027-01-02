@@ -2,6 +2,7 @@ package database
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -244,6 +245,28 @@ func (d *Doc) ClearColumnFormula(fieldID string) {
 	if f := d.FieldByID(fieldID); f != nil && f.raw != nil {
 		f.raw.Delete("formula")
 		f.raw.Delete("cellFormulas")
+	}
+}
+
+// pointFormulasAt stores the formulas that read a field anew, so one that has it by
+// name has it by id.
+func (d *Doc) pointFormulasAt(id string) {
+	follow := func(o *Object, key string) {
+		v, _ := o.Get(key)
+		if formula := asFormula(v); formula != "" && slices.Contains(formulaReads(formula, d.Fields), id) {
+			o.Set(key, storeFormula(formula, d.Fields))
+		}
+	}
+	for _, f := range d.Fields {
+		if f.raw == nil {
+			continue
+		}
+		follow(f.raw, "formula")
+		if own := f.raw.Object("cellFormulas"); own != nil {
+			for _, rowID := range own.Keys() {
+				follow(own, rowID)
+			}
+		}
 	}
 }
 

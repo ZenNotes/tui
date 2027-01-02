@@ -215,6 +215,10 @@ func (d *designer) freeFieldName(raw, selfID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if strings.HasPrefix(name, "---") {
+		// On a record page that line would end the properties.
+		return "", errors.New("A field name cannot start with ---.")
+	}
 	for _, f := range d.doc.Fields {
 		if f.ID != selfID && strings.ToLower(f.Name) == strings.ToLower(name) {
 			return "", fmt.Errorf("%s already has a field named \"%s\".", d.doc.Title, f.Name)
@@ -462,7 +466,9 @@ func (d *designer) applyOptions(e designEntry, fieldID string) error {
 		if to == from {
 			continue
 		}
-		if hasOption(f, to) {
+		if slices.ContainsFunc(f.Options, func(o database.SelectOption) bool {
+			return o.Value != from && (o.Value == to || o.Label == to)
+		}) {
 			return fmt.Errorf("%s already has an option \"%s\".", f.Name, to)
 		}
 		if err := d.doc.RenameSelectOption(fieldID, from, to); err != nil {
@@ -780,10 +786,35 @@ func (d *designer) applySorts(e designEntry, v database.View) error {
 
 // --- writing ---
 
+// needFreeProperties refuses a field named like a property someone added to a record
+// page: the page has room for one of the two. names are the database's properties as
+// they were.
+func needFreeProperties(ctx context.Context, b Backend, visible func(string) bool, names []string, doc *database.Doc) error {
+	if !slices.ContainsFunc(doc.PageProperties(), func(name string) bool { return !slices.Contains(names, name) }) {
+		return nil
+	}
+	dir := database.FormDirFromCSVPath(doc.Path)
+	for _, row := range doc.Rows {
+		page := doc.Pages[row.ID]
+		if page == "" || database.FormDirContaining(page) != dir || !pageInReach(ctx, b, visible, page) {
+			continue
+		}
+		note, err := pageBackend(b).ReadNote(ctx, page)
+		if err != nil {
+			continue
+		}
+		if taken := doc.TakenProperty(names, note.Body); taken != "" {
+			return fmt.Errorf("The record page %s has a property of its own named \"%s\", which the field would replace. Use another name, or take the property off that page first.", page, taken)
+		}
+	}
+	return nil
+}
+
 // mirrorPages brings every record page the client may write in step with its row,
 // which a changed field changes too. The app does it for each page it opens; an
 // assistant reads them without the app. The database is already written by then, so
-// a page that cannot be is counted, not an error. names are the fields as they were.
+// a page that cannot be is counted, not an error. names are the database's properties
+// as they were.
 func mirrorPages(ctx context.Context, b Backend, ops *database.Ops, visible func(string) bool, names []string, doc *database.Doc) (failed int) {
 	dir := database.FormDirFromCSVPath(doc.Path)
 	for _, row := range doc.Rows {
@@ -802,14 +833,6 @@ func mirrorPages(ctx context.Context, b Backend, ops *database.Ops, visible func
 		}
 	}
 	return failed
-}
-
-func fieldNames(doc *database.Doc) []string {
-	names := make([]string, 0, len(doc.Fields))
-	for _, f := range doc.Fields {
-		names = append(names, f.Name)
-	}
-	return names
 }
 
 func pagesNote(failed int) string {
@@ -918,6 +941,10 @@ func databaseDesignTools() []toolDef {
 				if strings.HasPrefix(title, ".") {
 					return nil, errors.New("A database name cannot start with a dot.")
 				}
+				if len(title) > 240 {
+					// A folder name holds 255 bytes, and a number and `.base` may follow.
+					return nil, errors.New("That database name is too long.")
+				}
 				folder := vault.FolderInbox
 				if a["folder"] != nil {
 					if folder, err = a.requireFolder("folder"); err != nil {
@@ -992,13 +1019,16 @@ func databaseDesignTools() []toolDef {
 				if len(fields) == 0 && len(views) == 0 {
 					return nil, errors.New("Give fields or views to change.")
 				}
-				d, names := &designer{doc: doc}, fieldNames(doc)
+				d, names := &designer{doc: doc}, doc.PageProperties()
 				if len(fields) > 0 {
 					if err := d.applyFields(fields); err != nil {
 						return nil, err
 					}
 				}
 				if err := d.applyViews(views); err != nil {
+					return nil, err
+				}
+				if err := needFreeProperties(ctx, b, visible, names, doc); err != nil {
 					return nil, err
 				}
 				written, err := ops.WriteSchema(doc.Path, doc)
@@ -1066,7 +1096,7 @@ func databaseDesignTools() []toolDef {
 						used = append(used, v.Name)
 					}
 				}
-				names := fieldNames(doc)
+				names := doc.PageProperties()
 				if err := doc.DeleteField(f.ID); err != nil {
 					return nil, err
 				}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -403,14 +404,24 @@ func fieldFor(doc *database.Doc, key string) (database.Field, error) {
 	return found, err
 }
 
-// findField finds the field a client's key names: its name in any case, else its id.
+// findField finds the field a client's key names: its exact name, its name in any case,
+// else its id. A name two fields share is not guessed at.
 func findField(doc *database.Doc, key string) (database.Field, error) {
 	var found *database.Field
+	var named, exact []*database.Field
 	for i := range doc.Fields {
-		if strings.ToLower(doc.Fields[i].Name) == strings.ToLower(key) {
-			found = &doc.Fields[i]
-			break
+		f := &doc.Fields[i]
+		if strings.ToLower(f.Name) == strings.ToLower(key) {
+			named = append(named, f)
 		}
+		if f.Name == key {
+			exact = append(exact, f)
+		}
+	}
+	if len(exact) == 1 {
+		found = exact[0]
+	} else if len(named) == 1 {
+		found = named[0]
 	}
 	if found == nil {
 		for i := range doc.Fields {
@@ -419,6 +430,9 @@ func findField(doc *database.Doc, key string) (database.Field, error) {
 				break
 			}
 		}
+	}
+	if found == nil && len(named) > 1 {
+		return database.Field{}, fmt.Errorf("\"%s\" names more than one field of %s. Use its id from describe_database.", key, doc.Title)
 	}
 	if found == nil {
 		names := []string{}
@@ -669,16 +683,23 @@ func persistRecord(ops *database.Ops, doc *database.Doc, schemaChanged bool) (*d
 	return written, nil
 }
 
+// pageInReach says whether the client may write a record's page. A mapping written by
+// hand can lead out of the database's folder.
+func pageInReach(ctx context.Context, b Backend, visible func(string) bool, page string) bool {
+	if !visible(page) || slices.Contains(strings.Split(page, "/"), "..") {
+		return false
+	}
+	sb, ok := b.(*scopedBackend)
+	return !ok || sb.pageWritable(ctx, page)
+}
+
 // mirrorPage writes a record's values into its page's frontmatter, keeping the
 // page's own text, as the app does when the page is opened. On the version read,
 // so a page saved meanwhile keeps what was saved. False, with nothing written,
 // for a page that is gone or out of the client's reach, or that compose leaves as it
 // is.
 func mirrorPage(ctx context.Context, b Backend, ops *database.Ops, visible func(string) bool, page string, compose func(text string) (string, bool)) (bool, error) {
-	if !visible(page) {
-		return false, nil
-	}
-	if sb, ok := b.(*scopedBackend); ok && !sb.pageWritable(ctx, page) {
+	if !pageInReach(ctx, b, visible, page) {
 		return false, nil
 	}
 	if exists, err := ops.RecordPageExists(page); err != nil || !exists {

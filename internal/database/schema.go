@@ -201,7 +201,8 @@ func validFieldType(t string) bool {
 	return false
 }
 
-// RenameField changes the CSV header of a field.
+// RenameField changes the CSV header of a field. A formula typed before its column
+// existed still names it, so it is made to point at the field first.
 func (d *Doc) RenameField(id, name string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -211,6 +212,7 @@ func (d *Doc) RenameField(id, name string) error {
 	if o == nil {
 		return fmt.Errorf("unknown field")
 	}
+	d.pointFormulasAt(id)
 	o.Set("name", d.uniqueFieldName(name, id))
 	return d.Resync()
 }
@@ -277,8 +279,12 @@ func (d *Doc) DeleteField(id string) error {
 		if !ok {
 			continue
 		}
-		v.Set("columnOrder", anyStrings(without(stringsFromArray(v.Array("columnOrder")), id)))
-		v.Set("hiddenFieldIds", anyStrings(without(stringsFromArray(v.Array("hiddenFieldIds")), id)))
+		// A view without one of these lists shows every field, which an empty one does not.
+		for _, list := range []string{"columnOrder", "hiddenFieldIds"} {
+			if v.has(list) {
+				v.Set(list, anyStrings(without(stringsFromArray(v.Array(list)), id)))
+			}
+		}
 		filtered := []any{}
 		for _, fe := range v.Array("filters") {
 			if fo, ok := fe.(*Object); ok && fo.String("fieldId") != id {
