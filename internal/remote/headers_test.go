@@ -233,7 +233,7 @@ func TestARedirectToASignInPageNamesTheGateway(t *testing.T) {
 	client := NewClient(gate.URL, "tok")
 	client.Headers, client.headersErr = nil, nil
 	err := client.Get(context.Background(), "/api/vault", &map[string]any{})
-	if StatusOf(err) != http.StatusForbidden || !strings.Contains(err.Error(), "sign-in page at localhost") {
+	if StatusOf(err) != http.StatusFound || !strings.Contains(err.Error(), "sign-in page at localhost") {
 		t.Fatalf("got %v", err)
 	}
 }

@@ -7,6 +7,7 @@ package gatewaytest
 import (
 	"context"
 	"crypto/tls"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -29,31 +30,39 @@ type Gateway struct {
 	mu sync.Mutex
 	// Where a request to either side is sent on to, "" to answer it there.
 	location, secureLocation func(r *http.Request) string
+	status                   int
 	httpsTo                  string
-	seen                     []string
+	seen                     []Request
 
 	plain, secure *httptest.Server
+}
+
+// Request is one that reached the gateway.
+type Request struct {
+	Side, Method, Host, Path, ContentType, Body string
+	// Whether it carried the token and the extra header.
+	Token, Header bool
 }
 
 // Start points the process's default transport at a new gateway until the
 // test ends.
 func Start(t testing.TB) *Gateway {
 	t.Helper()
-	g := &Gateway{secureLocation: func(*http.Request) string { return "" }}
+	g := &Gateway{status: http.StatusFound, secureLocation: func(*http.Request) string { return "" }}
 	g.SendTo(func(r *http.Request) string { return "https://" + r.Host + r.URL.RequestURI() })
 	g.plain = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		g.note("http", r)
 		g.mu.Lock()
-		location := g.location
+		location, status := g.location, g.status
 		g.mu.Unlock()
-		answer(w, r, location(r))
+		answer(w, r, location(r), status)
 	}))
 	g.secure = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		g.note("https", r)
 		g.mu.Lock()
-		location := g.secureLocation
+		location, status := g.secureLocation, g.status
 		g.mu.Unlock()
-		answer(w, r, location(r))
+		answer(w, r, location(r), status)
 	}))
 	g.httpsTo = g.secure.Listener.Addr().String()
 	trusted := g.secure.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
@@ -103,6 +112,13 @@ func (g *Gateway) SendHTTPSTo(location func(r *http.Request) string) {
 	g.secureLocation = location
 }
 
+// SendWith changes the status a request is sent on with, 302 at first.
+func (g *Gateway) SendWith(status int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.status = status
+}
+
 // AnswerHTTP stops redirecting: http answers like the server itself.
 func (g *Gateway) AnswerHTTP() { g.SendTo(func(*http.Request) string { return "" }) }
 
@@ -145,6 +161,19 @@ func (g *Gateway) HoldHTTP() (breakOff func()) {
 // Take is what reached the gateway since the last call, as
 // "http /api/vault" with " +secrets" when a token or extra header was sent.
 func (g *Gateway) Take() []string {
+	var out []string
+	for _, r := range g.TakeRequests() {
+		entry := r.Side + " " + r.Path
+		if r.Token || r.Header {
+			entry += " +secrets"
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+// TakeRequests is Take with everything that is noted about each request.
+func (g *Gateway) TakeRequests() []Request {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	seen := g.seen
@@ -164,19 +193,19 @@ func Leaked(seen []string) []string {
 }
 
 func (g *Gateway) note(side string, r *http.Request) {
-	entry := side + " " + r.URL.Path
-	if r.Header.Get("Authorization") != "" || r.Header.Get(Header) != "" {
-		entry += " +secrets"
-	}
+	body, _ := io.ReadAll(r.Body)
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.seen = append(g.seen, entry)
+	g.seen = append(g.seen, Request{
+		Side: side, Method: r.Method, Host: r.Host, Path: r.URL.Path, ContentType: r.Header.Get("Content-Type"), Body: string(body),
+		Token: r.Header.Get("Authorization") != "", Header: r.Header.Get(Header) != "",
+	})
 }
 
-func answer(w http.ResponseWriter, r *http.Request, location string) {
+func answer(w http.ResponseWriter, r *http.Request, location string, status int) {
 	if location != "" {
 		w.Header().Set("Location", location)
-		w.WriteHeader(http.StatusFound)
+		w.WriteHeader(status)
 		return
 	}
 	path := r.URL.Path[strings.LastIndex(r.URL.Path, "/api/")+1:]

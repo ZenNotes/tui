@@ -1081,6 +1081,11 @@ environment, then the applicable saved credentials. `zn connect` stores them
 separately from workspace profiles. MCP clients can therefore use a saved
 connection without embedding tokens in their own configuration.
 
+The token and the extra headers below only go to the server they were given
+for. A redirect to another host or port is not followed, and the error names
+where it went: if the server moved, connect to the new address. A redirect from
+`http://` to `https://` on the same host and standard ports is followed.
+
 ### A server behind Cloudflare Access or another gateway
 
 An access gateway in front of the server turns away every request without its

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -105,5 +106,21 @@ func TestGoingBackToHTTPWhenHTTPSIsGone(t *testing.T) {
 		if _, err := a.backend.ListNotes(context.Background()); err != nil {
 			t.Error(err)
 		}
+	}
+}
+
+func TestVersionReportFollowsNoRedirect(t *testing.T) {
+	g := gatewaytest.Start(t)
+	g.SendTo(func(r *http.Request) string {
+		if r.Host == "notes.example.com:7878" {
+			return "http://login.example.com/api/version"
+		}
+		return ""
+	})
+	if got := connectedServerVersion(context.Background(), "http://notes.example.com:7878", gatewaytest.Token); got != "unavailable (HTTP 302)" {
+		t.Errorf("got %q", got)
+	}
+	if got := g.Take(); len(got) != 1 {
+		t.Errorf("the gateway saw %q", got)
 	}
 }

@@ -31,10 +31,10 @@ func (c *Client) WatchChanges(ctx context.Context) (<-chan ChangeEvent, error) {
 	}
 	conn, _, err := websocket.Dial(dialCtx, address+"/api/watch", &websocket.DialOptions{
 		HTTPHeader: headers,
-		HTTPClient: &http.Client{CheckRedirect: checkRedirect},
+		HTTPClient: &http.Client{CheckRedirect: c.checkRedirect},
 	})
 	if err != nil {
-		return nil, err
+		return nil, redirectError(err, address+"/api/watch")
 	}
 	events := make(chan ChangeEvent, 8)
 	go func() {

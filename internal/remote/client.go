@@ -144,13 +144,14 @@ type Client struct {
 // fails every request with the reason, before anything is sent.
 func NewClient(baseURL, authToken string) *Client {
 	headers, err := EnvHeaders()
-	return &Client{
+	c := &Client{
 		BaseURL:    NormalizeBaseURL(baseURL),
 		AuthToken:  authToken,
 		Headers:    headers,
 		headersErr: err,
-		http:       &http.Client{Timeout: requestTimeout, CheckRedirect: checkRedirect},
 	}
+	c.http = &http.Client{Timeout: requestTimeout, CheckRedirect: c.checkRedirect}
+	return c
 }
 
 // Address is where the server answers: BaseURL, or its https address once the
@@ -277,6 +278,10 @@ func (c *Client) send(ctx context.Context, method, path, contentType string, bod
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
+		err = redirectError(err, req.URL.String())
+		if StatusOf(err) != 0 {
+			return nil, err
+		}
 		return nil, newConnectionError(address, err)
 	}
 	if msg := gatewayRedirectMessage(address, resp.Request.URL); msg != "" {

@@ -203,7 +203,7 @@ func TestRedirectDownToHTTPIsNotFollowed(t *testing.T) {
 	g.AnswerHTTP()
 	g.SendHTTPSTo(func(r *http.Request) string { return "http://" + r.Host + r.URL.RequestURI() })
 	c, _ := client(secureAddress)
-	if _, err := c.GetCurrentVault(context.Background()); err == nil || !strings.Contains(err.Error(), "from https to plain http") {
+	if _, err := c.GetCurrentVault(context.Background()); err == nil || !strings.Contains(err.Error(), "sent the request on to "+plainAddress+". The token") {
 		t.Errorf("error %v", err)
 	}
 	if _, err := c.WatchChanges(context.Background()); err == nil {
