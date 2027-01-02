@@ -65,7 +65,9 @@ type NoteMeta struct {
 	Size      int64      `json:"size"`
 	Tags      []string   `json:"tags"`
 	Wikilinks []string   `json:"wikilinks"`
-	Excerpt   string     `json:"excerpt"`
+	// Aliases are the note's other names, from its frontmatter.
+	Aliases []string `json:"aliases,omitempty"`
+	Excerpt string   `json:"excerpt"`
 	// Symlink marks a note a server listed from a link rather than a file. A
 	// local listing leaves those out.
 	Symlink bool `json:"symlink,omitempty"`

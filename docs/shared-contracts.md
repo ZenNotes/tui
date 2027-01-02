@@ -36,10 +36,9 @@ behavior fixtures from `ZenNotes/zennotes`, not another repository's source tree
   function, operator and error value, circles, a formula as it is typed, and a
   value typed over one.
 - `internal/database/testdata/aliases.cases.json` covers a note's other names
-  (ZenNotes/zennotes#1219): the frontmatter line a record page gets for a cell
-  that was typed with quotes or brackets, and the links of a note cell with the
-  text each one shows. Its `read` section is for programs that index aliases,
-  which zn does not.
+  (ZenNotes/zennotes#1219): the aliases each frontmatter gives a note, the line a
+  record page gets for a cell that was typed with quotes or brackets, and the
+  links of a note cell with the text each one shows.
 - Adjacent `.source.json` files record each upstream path and SHA-256. Tests
   verify the checked-in bytes before interpreting the contract.
 

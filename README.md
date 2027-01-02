@@ -584,7 +584,9 @@ undo and redo, text objects, visual, visual line and visual block, search,
 Markdown on top: `Ctrl+L` toggles the checkbox on the line, `gd` follows a
 link, `gx` opens a URL, `gy` copies a link, `zc zo zM zR` fold headings,
 Enter continues lists, Tab indents list items, `[[` opens the note picker
-in insert mode, and fenced code is syntax-highlighted.
+in insert mode, and fenced code is syntax-highlighted. The picker lists a
+note's `aliases` beside its title: pick `Sam` and the link is
+`[[Samwise Gamgee|Sam]]`.
 
 Yank/delete registers are shared across the TUI session.
 Yank with `yy` or a visual selection, switch notes with `[b` / `]b` (or another

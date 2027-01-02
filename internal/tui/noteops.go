@@ -986,23 +986,31 @@ func (a *App) maybeWikilinkCompletion(buf *noteBuffer) {
 func (a *App) openWikilinkPicker(buf *noteBuffer) {
 	p := &palette{title: "Link to note", placeholder: "Note title (Enter inserts [[title]])", highlight: true}
 	p.source = a.notePaletteSource(buf.path)
-	insert := func(a *App, title string) {
+	insert := func(a *App, text string) {
 		cur := buf.ed.Cursor()
 		line := buf.ed.LineRunes(cur.Line)
 		opened := cur.Col >= 2 && line[cur.Col-1] == '[' && line[cur.Col-2] == '['
 		closed := opened && cur.Col+1 < len(line) && line[cur.Col] == ']' && line[cur.Col+1] == ']'
 		switch {
 		case opened && closed:
-			buf.ed.InsertAtCursor(title)
+			buf.ed.InsertAtCursor(text)
 			c := buf.ed.Cursor()
 			buf.ed.SetCursor(vim.Pos{Line: c.Line, Col: c.Col + 2})
 		case opened:
-			buf.ed.InsertAtCursor(title + "]]")
+			buf.ed.InsertAtCursor(text + "]]")
 		default:
-			buf.ed.InsertAtCursor("[[" + title + "]]")
+			buf.ed.InsertAtCursor("[[" + text + "]]")
 		}
 	}
-	p.onSelect = func(a *App, it paletteItem) { insert(a, it.data.(vault.NoteMeta).Title) }
+	p.onSelect = func(a *App, it paletteItem) {
+		link := it.data.(search.Link)
+		text := link.Text()
+		// A bare pipe in a table row would start a new cell.
+		if link.Alias != "" && tableRows(buf.ed.Text())[buf.ed.Cursor().Line] {
+			text = link.Note.Title + `\|` + link.Alias
+		}
+		insert(a, text)
+	}
 	p.onEmpty = func(a *App, query string) { insert(a, query) }
 	p.emptyHint = "No note matches. Enter links the typed title anyway."
 	p.refilter(a)

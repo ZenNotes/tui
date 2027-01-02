@@ -6,12 +6,16 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"testing"
+
+	"github.com/ZenNotes/tui/internal/vault"
 )
 
 // The shared alias table, copied from ZenNotes/zennotes
-// packages/bridge-contract/fixtures: the line a record page gets for a cell, and
-// the links of a note cell with the text each one shows.
+// packages/bridge-contract/fixtures: the aliases a note's frontmatter gives it,
+// the line a record page gets for a cell, and the links of a note cell with the
+// text each one shows.
 func TestSharedAliasesContract(t *testing.T) {
 	data, err := os.ReadFile("testdata/aliases.cases.json")
 	if err != nil {
@@ -29,6 +33,10 @@ func TestSharedAliasesContract(t *testing.T) {
 		t.Fatal("shared fixture checksum differs")
 	}
 	var fixture struct {
+		Read []struct {
+			Name, Body string
+			Aliases    []string
+		}
 		Page []struct {
 			Name, Field, Cell, Line string
 		}
@@ -43,8 +51,15 @@ func TestSharedAliasesContract(t *testing.T) {
 	if err := json.Unmarshal(data, &fixture); err != nil {
 		t.Fatal(err)
 	}
-	if len(fixture.Page) == 0 || len(fixture.Links) == 0 {
+	if len(fixture.Read) == 0 || len(fixture.Page) == 0 || len(fixture.Links) == 0 {
 		t.Fatal("empty aliases contract fixture")
+	}
+	for _, tc := range fixture.Read {
+		t.Run("read/"+tc.Name, func(t *testing.T) {
+			if got := vault.ExtractAliases(tc.Body); !slices.Equal(got, tc.Aliases) {
+				t.Fatalf("got %q, want %q", got, tc.Aliases)
+			}
+		})
 	}
 	for _, tc := range fixture.Page {
 		t.Run("page/"+tc.Name, func(t *testing.T) {

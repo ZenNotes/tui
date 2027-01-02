@@ -263,6 +263,7 @@ func (v *Vault) readMeta(abs string, folder NoteFolder, preambleFolder string) (
 		Size:      info.Size(),
 		Tags:      []string{},
 		Wikilinks: ExtractWikilinks(bodyStr),
+		Aliases:   ExtractAliases(bodyStr),
 		Excerpt:   BuildExcerpt(bodyStr),
 	}
 	if !IsTypstPreamblePath(rel, preambleFolder) {

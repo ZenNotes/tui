@@ -35,6 +35,9 @@ type pickOverlay struct {
 	scroll      int
 	allowNew    bool
 	onDone      func(a *App, ids []string)
+	// sameEntry is true when two ids are versions of one entry, so checking one
+	// takes the other's place.
+	sameEntry func(x, y string) bool
 }
 
 func newPickOverlay(title, placeholder string, items []pickItem, checked []string) *pickOverlay {
@@ -141,9 +144,20 @@ func (p *pickOverlay) toggleCurrent() {
 	it := p.filtered[p.cursor]
 	if p.checked[it.id] {
 		p.uncheck(it.id)
-	} else {
-		p.check(it.id, it.label)
+		return
 	}
+	if p.sameEntry != nil {
+		for i, id := range p.order {
+			if p.sameEntry(id, it.id) {
+				delete(p.checked, id)
+				p.order[i] = it.id
+				p.checked[it.id] = true
+				p.labels[it.id] = it.label
+				return
+			}
+		}
+	}
+	p.check(it.id, it.label)
 }
 
 func (p *pickOverlay) handleKey(a *App, k vim.Key) {

@@ -190,48 +190,60 @@ func (v *databaseView) pickMulti(a *App, f database.Field, current string, set f
 }
 
 // noteCandidates are the notes a link picker offers: recent notes first
-// when there is no query, else the search matches.
-func (a *App) noteCandidates(query, exclude string) []vault.NoteMeta {
+// when there is no query, else the search matches, each alias that matches
+// beside the title's.
+func (a *App) noteCandidates(query, exclude string) []search.Link {
 	if a.idx == nil {
 		return nil
 	}
-	var notes []vault.NoteMeta
+	var links []search.Link
 	if strings.TrimSpace(query) == "" {
 		for _, r := range a.recent {
 			if meta, ok := a.noteMeta(r); ok && meta.Path != exclude {
-				notes = append(notes, meta)
+				links = append(links, search.Link{Note: meta})
 			}
 		}
 		for _, n := range a.idx.notes {
-			if len(notes) >= 30 {
+			if len(links) >= 30 {
 				break
 			}
 			if n.Folder != vault.FolderTrash && n.Path != exclude {
-				notes = append(notes, n)
+				links = append(links, search.Link{Note: n})
 			}
 		}
 	} else {
-		notes = search.Notes(a.idx.search, query, 40, false, "")
+		links = search.Links(a.idx.search, query, 40)
 	}
-	out := make([]vault.NoteMeta, 0, len(notes))
-	seen := map[string]bool{}
-	for _, n := range notes {
-		if n.Path == exclude || seen[n.Path] {
+	out := make([]search.Link, 0, len(links))
+	seen := map[[2]string]bool{}
+	for _, l := range links {
+		key := [2]string{l.Note.Path, l.Alias}
+		if l.Note.Path == exclude || seen[key] {
 			continue
 		}
-		seen[n.Path] = true
-		out = append(out, n)
+		seen[key] = true
+		out = append(out, l)
 	}
 	return out
 }
 
-// notePaletteSource feeds a palette with noteCandidates.
+// linkLabel names a link in a picker: its text, and the note when that is an
+// alias.
+func linkLabel(target, text string) string {
+	if text == "" {
+		return target
+	}
+	return text + " (" + target + ")"
+}
+
+// notePaletteSource feeds a palette with noteCandidates. Each entry's data is
+// its search.Link.
 func (a *App) notePaletteSource(exclude string) func(a *App, query string) []paletteItem {
 	return func(a *App, query string) []paletteItem {
-		notes := a.noteCandidates(query, exclude)
-		items := make([]paletteItem, 0, len(notes))
-		for _, n := range notes {
-			items = append(items, paletteItem{label: n.Title, detail: n.Path, id: n.Path, data: n})
+		links := a.noteCandidates(query, exclude)
+		items := make([]paletteItem, 0, len(links))
+		for _, l := range links {
+			items = append(items, paletteItem{label: linkLabel(l.Note.Title, l.Alias), detail: l.Note.Path, id: l.Note.Path + "|" + l.Alias, data: l})
 		}
 		return items
 	}
@@ -252,7 +264,7 @@ func (v *databaseView) pickNote(a *App, f database.Field, current string, set fu
 			set(a, "")
 			return
 		}
-		set(a, database.JoinNoteLinks([]string{it.data.(vault.NoteMeta).Title}))
+		set(a, database.JoinNoteLinks([]string{it.data.(search.Link).Text()}))
 	}
 	p.onEmpty = func(a *App, query string) { set(a, database.JoinNoteLinks([]string{query})) }
 	p.emptyHint = "No note matches. Enter links the typed title anyway."
@@ -266,29 +278,36 @@ func (v *databaseView) pickNotes(a *App, f database.Field, current string, set f
 	// cell has keeps the text it shows. (ZenNotes/zennotes#1219)
 	held := map[string][]pickItem{}
 	for _, link := range database.NoteCellLinks(current) {
-		it := pickItem{id: link.Text(), label: link.Target}
-		if link.Label != "" {
-			it.label = link.Label + " (" + link.Target + ")"
-		}
+		it := pickItem{id: link.Text(), label: linkLabel(link.Target, link.Label)}
 		if !p.checked[it.id] {
 			held[link.Target] = append(held[link.Target], it)
 			p.check(it.id, it.label)
 		}
 	}
 	p.source = func(a *App, query string) []pickItem {
-		notes := a.noteCandidates(query, "")
-		items := make([]pickItem, 0, len(notes))
-		for _, n := range notes {
-			if links := held[n.Title]; len(links) > 0 {
-				for _, it := range links {
-					it.detail = n.Path
+		links := a.noteCandidates(query, "")
+		items := make([]pickItem, 0, len(links))
+		offered := map[[2]string]bool{}
+		for _, l := range links {
+			rows := held[l.Note.Title]
+			if l.Alias != "" || len(rows) == 0 {
+				rows = []pickItem{{id: l.Text(), label: linkLabel(l.Note.Title, l.Alias)}}
+			}
+			for _, it := range rows {
+				if key := [2]string{l.Note.Path, it.id}; !offered[key] {
+					offered[key] = true
+					it.detail = l.Note.Path
 					items = append(items, it)
 				}
-				continue
 			}
-			items = append(items, pickItem{id: n.Title, label: n.Title, detail: n.Path})
 		}
 		return items
+	}
+	// Another name of a note the cell links changes what that link reads as.
+	p.sameEntry = func(x, y string) bool {
+		x, _, _ = strings.Cut(x, "|")
+		y, _, _ = strings.Cut(y, "|")
+		return x == y
 	}
 	p.allowNew = true
 	p.onDone = func(a *App, ids []string) { set(a, database.JoinNoteLinks(ids)) }
@@ -307,11 +326,11 @@ func (a *App) textPrompt(title, initial, help string, onSubmit func(a *App, text
 func (a *App) linkIntoPrompt(p *prompt) {
 	pal := &palette{title: "Link to note", placeholder: "Note title", highlight: true}
 	pal.source = a.notePaletteSource("")
-	insert := func(a *App, title string) {
-		p.input.insert(title + "]]")
+	insert := func(a *App, text string) {
+		p.input.insert(text + "]]")
 		a.overlay = p
 	}
-	pal.onSelect = func(a *App, it paletteItem) { insert(a, it.data.(vault.NoteMeta).Title) }
+	pal.onSelect = func(a *App, it paletteItem) { insert(a, it.data.(search.Link).Text()) }
 	pal.onEmpty = func(a *App, query string) { insert(a, query) }
 	pal.onCancel = func(a *App) { a.overlay = p }
 	pal.emptyHint = "No note matches. Enter links the typed title anyway."

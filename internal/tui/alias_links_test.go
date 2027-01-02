@@ -1,0 +1,121 @@
+package tui
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/ZenNotes/tui/internal/config"
+	"github.com/ZenNotes/tui/internal/database"
+	"github.com/ZenNotes/tui/internal/vim"
+)
+
+// A note is offered by its aliases wherever a link is picked, and the link reads
+// as the alias it was picked by. (ZenNotes/zennotes#1219)
+
+const samNote = "---\naliases:\n- Sam\n- Samwise\n- The gardener\n---\n# Samwise Gamgee\n"
+
+// writeAliasNote puts Samwise Gamgee in the vault and reads it into the index.
+func writeAliasNote(t *testing.T, a *App) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(a.backend.Root(), "Samwise Gamgee.md"), []byte(samNote), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	msg := a.loadIndexCmd()().(indexLoadedMsg)
+	if msg.err != nil {
+		t.Fatal(msg.err)
+	}
+	a.idx = msg.idx
+}
+
+func TestEditorLinksANoteByItsAlias(t *testing.T) {
+	for _, tc := range []struct {
+		name, draft, query, want string
+		line                     int
+	}{
+		{"an exact alias", "\n", "sam", "[[Samwise Gamgee|Sam]]!\n", 0},
+		{"another alias", "\n", "gardener", "[[Samwise Gamgee|The gardener]]!\n", 0},
+		{"the title", "\n", "samwise gam", "[[Samwise Gamgee]]!\n", 0},
+		{"a table row", "| a | b |\n| - | - |\n\n", "sam", "| a | b |\n| - | - |\n| [[Samwise Gamgee\\|Sam]]!\n", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, buf := newTagTestApp(t, config.Prefs{VimMode: true}, tc.draft)
+			writeAliasNote(t, a)
+			buf.ed.SetCursor(vim.Pos{Line: tc.line})
+			feed(a, vim.R('i'))
+			if tc.line > 0 {
+				typeKeys(a, "| ")
+			}
+			typeKeys(a, "[["+tc.query)
+			feed(a, enterKey())
+			typeKeys(a, "!")
+			if got := buf.ed.Text(); got != tc.want {
+				t.Fatalf("text = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// aliasDatabase is noteLinkDatabase with aliases on Samwise Gamgee.
+func aliasDatabase(t *testing.T, fieldType, cell string) (*App, *databaseView) {
+	t.Helper()
+	a, v := noteLinkDatabase(t, cell)
+	writeAliasNote(t, a)
+	if fieldType != "noteMulti" {
+		if err := v.doc.RetypeField(v.fields[1].ID, fieldType); err != nil {
+			t.Fatal(err)
+		}
+		v.persist(a)
+		v.render(a, 100, 20, true)
+		v.col = 1
+	}
+	return a, v
+}
+
+func TestNoteLinkCellPicksAnAlias(t *testing.T) {
+	a, v := aliasDatabase(t, "note", "")
+	v.handleKey(a, enterKey())
+	typeText(a, "sam")
+	a.overlay.handleKey(a, enterKey())
+	if got := v.rows[0].Cells[v.fields[1].ID]; got != "[[Samwise Gamgee|Sam]]" {
+		t.Fatalf("cell = %q", got)
+	}
+}
+
+func TestNoteLinksCellPicksAnAlias(t *testing.T) {
+	tab := vim.Key{Name: "tab"}
+	for _, tc := range []struct{ name, cell, query, want string }{
+		{"a new link", "[[Aragorn]]", "gardener", "[[Aragorn]] [[Samwise Gamgee|The gardener]]"},
+		{"another name for a link it has", "[[Samwise Gamgee|Sam]] [[Aragorn]]", "gardener", "[[Samwise Gamgee|The gardener]] [[Aragorn]]"},
+		{"a name for a plain link", "[[Samwise Gamgee]] [[Aragorn]]", "gardener", "[[Samwise Gamgee|The gardener]] [[Aragorn]]"},
+		{"the name it has takes the link out", "[[Samwise Gamgee|Sam]] [[Aragorn]]", "sam", "[[Aragorn]]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, v := aliasDatabase(t, "noteMulti", tc.cell)
+			p := openNotePicker(t, a, v)
+			typeText(a, tc.query)
+			seen := map[string]bool{}
+			for _, it := range p.filtered {
+				if seen[it.id] {
+					t.Fatalf("%q is offered twice", it.id)
+				}
+				seen[it.id] = true
+			}
+			p.handleKey(a, tab)
+			if got := database.JoinNoteLinks(p.result()); got != tc.want {
+				t.Fatalf("links = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTextCellLinksANoteByItsAlias(t *testing.T) {
+	a, v := aliasDatabase(t, "text", "")
+	v.handleKey(a, enterKey())
+	typeText(a, "with [[sam")
+	a.overlay.handleKey(a, enterKey())
+	a.overlay.handleKey(a, enterKey())
+	if got := v.rows[0].Cells[v.fields[1].ID]; got != "with [[Samwise Gamgee|Sam]]" {
+		t.Fatalf("cell = %q", got)
+	}
+}
