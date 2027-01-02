@@ -222,6 +222,7 @@ func (a *App) noteCandidates(query, exclude string) []search.Link {
 			continue
 		}
 		seen[key] = true
+		l.Target = vault.LinkTarget(l.Note, a.idx.notes, a.primaryAtRoot())
 		out = append(out, l)
 	}
 	return out
@@ -289,9 +290,9 @@ func (v *databaseView) pickNotes(a *App, f database.Field, current string, set f
 		items := make([]pickItem, 0, len(links))
 		offered := map[[2]string]bool{}
 		for _, l := range links {
-			rows := held[l.Note.Title]
+			rows := held[l.Target]
 			if l.Alias != "" || len(rows) == 0 {
-				rows = []pickItem{{id: l.Text(), label: linkLabel(l.Note.Title, l.Alias)}}
+				rows = []pickItem{{id: l.Text(), label: linkLabel(l.Target, l.Alias)}}
 			}
 			for _, it := range rows {
 				if key := [2]string{l.Note.Path, it.id}; !offered[key] {

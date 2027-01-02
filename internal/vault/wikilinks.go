@@ -116,6 +116,35 @@ func ResolveWikilink(notes []NoteMeta, target string) (NoteMeta, bool) {
 	return NoteMeta{}, false
 }
 
+// LinkTarget is what a wikilink holds to reach n: its title when no other note
+// has it, otherwise its path, `/` standing for the inbox or the vault's root.
+// Mirrors noteLinkTarget in packages/app-core/src/lib/link-candidates.ts of
+// ZenNotes/zennotes, except that a path which does not lead to n either (a note
+// at the root, beside one of the same name in a folder) leaves the title.
+func LinkTarget(n NoteMeta, notes []NoteMeta, primaryAtRoot bool) string {
+	title := strings.TrimSpace(n.Title)
+	var same []NoteMeta
+	for i := range notes {
+		if notes[i].Folder != FolderTrash && strings.EqualFold(strings.TrimSpace(notes[i].Title), title) {
+			same = append(same, notes[i])
+		}
+	}
+	if len(same) < 2 {
+		return n.Title
+	}
+	target := wikiStripMd(n.Path)
+	if n.Folder == FolderInbox && primaryAtRoot {
+		target = "/" + target
+	} else if rest, ok := strings.CutPrefix(target, "inbox/"); ok {
+		target = "/" + rest
+	}
+	// Only a note with this file name can answer to the path.
+	if found, ok := ResolveWikilink(same, target); !ok || found.Path != n.Path {
+		return n.Title
+	}
+	return target
+}
+
 // SplitWikilinkContent separates `Target#anchor|alias` into its parts; the
 // anchor keeps its leading `#` or `^` and the alias its leading separator, so
 // the three join back into content. A table writes that separator as `\|`, the

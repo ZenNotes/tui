@@ -1007,7 +1007,7 @@ func (a *App) openWikilinkPicker(buf *noteBuffer) {
 		text := link.Text()
 		// A bare pipe in a table row would start a new cell.
 		if link.Alias != "" && tableRows(buf.ed.Text())[buf.ed.Cursor().Line] {
-			text = link.Note.Title + `\|` + link.Alias
+			text = link.Target + `\|` + link.Alias
 		}
 		insert(a, text)
 	}

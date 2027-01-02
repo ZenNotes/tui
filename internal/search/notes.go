@@ -217,17 +217,20 @@ type scored struct {
 // Link is a note as a link picker offers it: by its title, or by an alias.
 type Link struct {
 	Note vault.NoteMeta
+	// Target is what reaches the note: its title, or its path where the caller
+	// knows that another note has the title too (vault.LinkTarget).
+	Target string
 	// Alias is the name it was found by, "" for the title.
 	Alias string
 }
 
-// Text is what a link to the note holds between its brackets: the title, and
+// Text is what a link to the note holds between its brackets: the target, and
 // the alias as the text to show.
 func (l Link) Text() string {
 	if l.Alias == "" {
-		return l.Note.Title
+		return l.Target
 	}
-	return l.Note.Title + "|" + l.Alias
+	return l.Target + "|" + l.Alias
 }
 
 // HidesTemplates reports whether a Search notes query leaves the template
@@ -292,7 +295,7 @@ func find(index []Entry, query string, limit int, quickFirst bool, templateFolde
 			if i >= limit {
 				break
 			}
-			out = append(out, Link{Note: e.Note})
+			out = append(out, Link{Note: e.Note, Target: e.Note.Title})
 		}
 		return out
 	}
@@ -335,7 +338,7 @@ func find(index []Entry, query string, limit int, quickFirst bool, templateFolde
 		if i >= limit {
 			break
 		}
-		out = append(out, Link{m.entry.Note, m.alias})
+		out = append(out, Link{Note: m.entry.Note, Target: m.entry.Note.Title, Alias: m.alias})
 	}
 	return out
 }

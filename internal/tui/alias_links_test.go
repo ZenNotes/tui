@@ -7,6 +7,7 @@ import (
 
 	"github.com/ZenNotes/tui/internal/config"
 	"github.com/ZenNotes/tui/internal/database"
+	"github.com/ZenNotes/tui/internal/vault"
 	"github.com/ZenNotes/tui/internal/vim"
 )
 
@@ -18,8 +19,19 @@ const samNote = "---\naliases:\n- Sam\n- Samwise\n- The gardener\n---\n# Samwise
 // writeAliasNote puts Samwise Gamgee in the vault and reads it into the index.
 func writeAliasNote(t *testing.T, a *App) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(a.backend.Root(), "Samwise Gamgee.md"), []byte(samNote), 0o644); err != nil {
-		t.Fatal(err)
+	writeNotes(t, a, map[string]string{"Samwise Gamgee.md": samNote})
+}
+
+func writeNotes(t *testing.T, a *App, notes map[string]string) {
+	t.Helper()
+	for name, body := range notes {
+		path := filepath.Join(a.backend.Root(), filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	msg := a.loadIndexCmd()().(indexLoadedMsg)
 	if msg.err != nil {
@@ -42,7 +54,7 @@ func TestEditorLinksANoteByItsAlias(t *testing.T) {
 			a, buf := newTagTestApp(t, config.Prefs{VimMode: true}, tc.draft)
 			writeAliasNote(t, a)
 			buf.ed.SetCursor(vim.Pos{Line: tc.line})
-			feed(a, vim.R('i'))
+			feed(a, vim.R('A'))
 			if tc.line > 0 {
 				typeKeys(a, "| ")
 			}
@@ -118,4 +130,40 @@ func TestTextCellLinksANoteByItsAlias(t *testing.T) {
 	if got := v.rows[0].Cells[v.fields[1].ID]; got != "with [[Samwise Gamgee|Sam]]" {
 		t.Fatalf("cell = %q", got)
 	}
+}
+
+// Two notes named Index, told apart by their aliases.
+var indexNotes = map[string]string{
+	"alpha/Index.md": "---\naliases: [Alpha home]\n---\n",
+	"beta/Index.md":  "---\naliases: [Beta home]\n---\n",
+}
+
+// A title two notes share does not say which one is meant, so the link says
+// where its note is, as the desktop's does.
+func TestALinkReachesTheNoteThatWasPicked(t *testing.T) {
+	t.Run("in the editor", func(t *testing.T) {
+		a, buf := newTagTestApp(t, config.Prefs{VimMode: true}, "\n")
+		writeNotes(t, a, indexNotes)
+		typeKeys(a, "i[[beta home")
+		feed(a, enterKey())
+		if got := buf.ed.Text(); got != "[[/beta/Index|Beta home]]\n" {
+			t.Fatalf("text = %q", got)
+		}
+		if n, ok := vault.ResolveWikilink(a.idx.notes, "/beta/Index|Beta home"); !ok || n.Path != "beta/Index.md" {
+			t.Fatalf("the link opens %q", n.Path)
+		}
+	})
+	t.Run("in a cell with several links", func(t *testing.T) {
+		a, v := noteLinkDatabase(t, "")
+		writeNotes(t, a, indexNotes)
+		p := openNotePicker(t, a, v)
+		typeText(a, "alpha home")
+		p.handleKey(a, vim.Key{Name: "tab"})
+		p.input = newTextInput("")
+		typeText(a, "beta home")
+		p.handleKey(a, vim.Key{Name: "tab"})
+		if got := database.JoinNoteLinks(p.result()); got != "[[/alpha/Index|Alpha home]] [[/beta/Index|Beta home]]" {
+			t.Fatalf("links = %q", got)
+		}
+	})
 }
