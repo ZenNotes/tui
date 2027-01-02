@@ -269,10 +269,18 @@ const DefaultInstructions = "You are connected to a user's ZenNotes vault: plain
 	"A `.base` folder is a ZenNotes database: rows in `data.csv`, field\n" +
 	"types and views in `schema.json`. Never edit those files with the note or\n" +
 	"asset tools: use list_databases and describe_database, then list_records,\n" +
-	"read_record, create_record, update_record or delete_record.\n" +
+	"read_record, create_record, update_record or delete_record. To make a\n" +
+	"database or change its fields and views, use create_database,\n" +
+	"update_database, delete_field or delete_view.\n" +
 	"\n" +
 	"- Address a record by its `id`, which never changes.\n" +
 	"- Call describe_database before writing, so each value fits its field's type.\n" +
+	"- Give create_database its fields, options and views in the same call. The\n" +
+	"  first field names each record.\n" +
+	"- update_database changes only what you give it. Read the `notes` in its\n" +
+	"  answer: they say which values do not fit a changed type.\n" +
+	"- delete_field deletes its value in every record for good. Ask the user first\n" +
+	"  when there are any.\n" +
 	"\n" +
 	"## Comments: reviewing a note together\n" +
 	"\n" +

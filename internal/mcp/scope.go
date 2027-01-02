@@ -215,6 +215,10 @@ var toolClasses = map[string]toolClass{
 	"create_record":      classWrite,
 	"update_record":      classWrite,
 	"delete_record":      classWrite,
+	"create_database":    classWrite,
+	"update_database":    classWrite,
+	"delete_field":       classWrite,
+	"delete_view":        classWrite,
 }
 
 // destructiveTools may destroy content rather than add to it or move it.
@@ -227,6 +231,9 @@ var destructiveTools = map[string]bool{
 	"empty_trash":     true,
 	"update_record":   true,
 	"delete_record":   true,
+	"update_database": true,
+	"delete_field":    true,
+	"delete_view":     true,
 }
 
 func classOf(name string) toolClass {

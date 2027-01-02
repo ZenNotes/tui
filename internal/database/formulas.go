@@ -2,6 +2,7 @@ package database
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"math"
 	"strconv"
@@ -17,7 +18,7 @@ import (
 // totals behind. This is a port of the desktop's
 // packages/shared-domain/src/database-formulas.ts, which is the specification:
 // both answer to testdata/database-formulas.cases.json, and a rule changes
-// there first. Entering a formula stays with the desktop app.
+// there first. formulas_entry.go reads a formula as a person types it.
 
 const (
 	formulaMaxLength = 8192
@@ -197,7 +198,20 @@ func RecalcRows(fields []Field, idFieldID string, rows []Row, now time.Time) []R
 // Reading a formula
 // ---------------------------------------------------------------------------
 
-var errFormulaSyntax = errors.New("the formula is not complete")
+// What keeps a formula from being read, in the desktop's words.
+var (
+	errFormulaQuote   = errors.New("A text is missing its closing quote")
+	errFormulaBracket = errors.New("A column name is missing its closing bracket")
+	errFormulaLong    = errors.New("The formula is too long")
+	errFormulaSteps   = errors.New("The formula has too many steps")
+	errFormulaDeep    = errors.New("The formula is nested too deep")
+	errFormulaShort   = errors.New("The formula ends too soon")
+	errFormulaClose   = errors.New("A ) is missing")
+	errFormulaBefore  = errors.New("Something is missing before this point")
+	errFormulaBetween = errors.New("Something is missing between two parts")
+)
+
+func formulaStray(ch rune) error { return fmt.Errorf("\"%c\" does not belong here", ch) }
 
 type tokenKind uint8
 
@@ -332,7 +346,7 @@ func tokenizeFormula(source string) ([]formulaToken, error) {
 			var value strings.Builder
 			for i++; ; i++ {
 				if i >= len(text) {
-					return nil, errFormulaSyntax
+					return nil, errFormulaQuote
 				}
 				if text[i] == '"' {
 					if i+1 >= len(text) || text[i+1] != '"' {
@@ -347,14 +361,14 @@ func tokenizeFormula(source string) ([]formulaToken, error) {
 		case ch == '[' || ch == '{':
 			ref, end, ok := readReference(text, i)
 			if !ok {
-				return nil, errFormulaSyntax
+				return nil, errFormulaBracket
 			}
 			out = append(out, formulaToken{kind: tokRef, ref: ref})
 			i = end
 		case isDigit(ch) || ch == '.':
 			end := numberEnd(text, i)
 			if end == i {
-				return nil, errFormulaSyntax
+				return nil, formulaStray(ch)
 			}
 			out = append(out, formulaToken{kind: tokNumber, num: jsNumber(string(text[i:end]))})
 			i = end
@@ -383,7 +397,7 @@ func tokenizeFormula(source string) ([]formulaToken, error) {
 				}
 			}
 			if !strings.ContainsRune("+-*/^&=<>%", ch) {
-				return nil, errFormulaSyntax
+				return nil, formulaStray(ch)
 			}
 			out = append(out, formulaToken{kind: tokOp, text: string(ch)})
 			i++
@@ -432,7 +446,7 @@ type formulaParser struct {
 
 func parseFormula(text string) (*formulaNode, error) {
 	if len(text) > formulaMaxLength && utf16Length(text) > formulaMaxLength {
-		return nil, errFormulaSyntax
+		return nil, errFormulaLong
 	}
 	tokens, err := tokenizeFormula(text)
 	if err != nil {
@@ -444,7 +458,7 @@ func parseFormula(text string) (*formulaNode, error) {
 		return nil, err
 	}
 	if p.pos < len(p.tokens) {
-		return nil, errFormulaSyntax
+		return nil, errFormulaBetween
 	}
 	return node, nil
 }
@@ -477,7 +491,7 @@ func onTop(node *formulaNode) (*formulaNode, error) {
 	}
 	node.height++
 	if node.height > formulaMaxSteps {
-		return nil, errFormulaSyntax
+		return nil, errFormulaSteps
 	}
 	return node, nil
 }
@@ -511,7 +525,7 @@ func (p *formulaParser) unary() (*formulaNode, error) {
 	p.depth++
 	defer func() { p.depth-- }()
 	if p.depth > formulaMaxDepth {
-		return nil, errFormulaSyntax
+		return nil, errFormulaDeep
 	}
 	if op, ok := p.takeOp("-", "+"); ok {
 		arg, err := p.unary()
@@ -536,7 +550,7 @@ func (p *formulaParser) unary() (*formulaNode, error) {
 
 func (p *formulaParser) primary() (*formulaNode, error) {
 	if !p.more() {
-		return nil, errFormulaSyntax
+		return nil, errFormulaShort
 	}
 	token := p.tokens[p.pos]
 	p.pos++
@@ -555,7 +569,7 @@ func (p *formulaParser) primary() (*formulaNode, error) {
 		// The last brackets close themselves, as Excel lets them.
 		if p.more() {
 			if !p.at(tokClose) {
-				return nil, errFormulaSyntax
+				return nil, errFormulaClose
 			}
 			p.pos++
 		}
@@ -563,7 +577,7 @@ func (p *formulaParser) primary() (*formulaNode, error) {
 	case tokWord:
 		if p.at(tokOpen) {
 			p.pos++
-			args, err := p.arguments()
+			args, err := p.arguments(token.text)
 			if err != nil {
 				return nil, err
 			}
@@ -574,12 +588,12 @@ func (p *formulaParser) primary() (*formulaNode, error) {
 		}
 		return &formulaNode{value: failure(errName)}, nil
 	}
-	return nil, errFormulaSyntax
+	return nil, errFormulaBefore
 }
 
-// arguments reads what is between a function's brackets. One left empty
+// arguments reads what is between the brackets of the function called name. One left empty
 // (`IF(a,,b)`) is a blank.
-func (p *formulaParser) arguments() ([]*formulaNode, error) {
+func (p *formulaParser) arguments(name string) ([]*formulaNode, error) {
 	args := []*formulaNode{}
 	if p.at(tokClose) {
 		p.pos++
@@ -603,7 +617,7 @@ func (p *formulaParser) arguments() ([]*formulaNode, error) {
 			break
 		}
 		if after != tokComma {
-			return nil, errFormulaSyntax
+			return nil, fmt.Errorf("%s is missing a comma", name)
 		}
 		if !p.more() {
 			args = append(args, &formulaNode{})
@@ -631,47 +645,21 @@ var formulaNameEscapes = strings.NewReplacer("'", "''", "[", "'[", "]", "']", "#
 
 // showFormula is a stored formula as a person reads it: columns by name.
 func showFormula(stored string, fields []Field) string {
-	source := []rune(stored)
-	var out strings.Builder
-	for i := 0; i < len(source); {
-		switch source[i] {
-		case '"':
-			end := i + 1
-			for end < len(source) && source[end] != '"' {
-				end++
-			}
-			end = min(end+1, len(source))
-			out.WriteString(string(source[i:end]))
-			i = end
-			continue
-		case '[', '{':
-			ref, end, ok := readReference(source, i)
-			if !ok {
-				break
-			}
-			if ref.byID {
-				shown := "[#REF!]"
-				for _, f := range fields {
-					if f.ID != ref.id {
-						continue
-					}
-					shown = "[" + formulaNameEscapes.Replace(f.Name) + "]"
-					if ref.thisRow {
-						shown = "[@" + shown[1:]
-					}
-					break
-				}
-				out.WriteString(shown)
-			} else {
-				out.WriteString(string(source[i:end]))
-			}
-			i = end
-			continue
+	return mapReferences([]rune(stored), func(ref formulaRef, source string) string {
+		if !ref.byID {
+			return source
 		}
-		out.WriteRune(source[i])
-		i++
-	}
-	return out.String()
+		for _, f := range fields {
+			if f.ID == ref.id {
+				name := formulaNameEscapes.Replace(f.Name)
+				if ref.thisRow {
+					return "[@" + name + "]"
+				}
+				return "[" + name + "]"
+			}
+		}
+		return "[#REF!]"
+	})
 }
 
 // ---------------------------------------------------------------------------

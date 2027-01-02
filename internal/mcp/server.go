@@ -254,7 +254,8 @@ func tools() []toolDef {
 	out := coreTools()
 	out = append(out, assetTools()...)
 	out = append(out, workTools()...)
-	return append(out, databaseTools()...)
+	out = append(out, databaseTools()...)
+	return append(out, databaseDesignTools()...)
 }
 
 func coreTools() []toolDef {

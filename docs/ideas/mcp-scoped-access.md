@@ -704,6 +704,8 @@ The Go server gained eleven tools, 45 in all. The desktop's server has not mirro
 | `update_task`, `edit_section` | write | Composed from `ReadNote` and `WriteNote`, so the note must be visible; recorded for agent edit review. |
 | `list_databases`, `describe_database`, `list_records`, `read_record` | read | Only `.base` databases whose folder is visible and not in the trash; any other answers `No database matches "<ref>"`, the same bytes for hidden and missing. A record's `page` is named only when visible. An options source names no folder or tag. A database with no schema.json is refused rather than given one, so a read writes nothing. |
 | `create_record`, `update_record`, `delete_record` | write | The same database rule. The database code works on its files through the backend under the scope, once the folder has passed. `delete_record` with `trashPage` takes the unmapped page to the trash through the scope's trash checks, without the record-page refusal, since the row and its mapping went in the same call. Both servers have these (ZenNotes/znserver#109). |
+| `create_database` | write | The destination passes the check `create_note` uses, with or without a scope, so never inside another database, a hidden folder or a link. The folder it ends up with, number included, must be visible and free. A refusal names no hidden folder (ZenNotes/znserver#134). |
+| `update_database`, `delete_field`, `delete_view` | write | The same database rule. Record pages are brought in step only where the client may write them (ZenNotes/znserver#134). |
 
 Every asset tool finds its file in the asset listing even with full access, so nothing but an
 asset can be named (`.zennotes/vault.json` and a note are both "not found"), and none of them

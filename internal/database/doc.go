@@ -278,6 +278,43 @@ func (d *Doc) ComposePageBody(row Row, body string) string {
 	return strings.Join(lines, "\n") + "\n" + strings.TrimLeft(body, "\n")
 }
 
+// PageAfterDesign is a record's page after a change to the fields. Its database
+// properties are written anew, and a property the database did not write is someone's
+// own, so it stays: one call reaches every page. names are the fields as they were.
+// False when a new field has the name of such a property, whose value it would
+// replace. Mirrors pageAfterDesign in the app's shared-domain database-design.ts.
+func (d *Doc) PageAfterDesign(names []string, row Row, text string) (string, bool) {
+	block, body, _ := vault.Frontmatter(text)
+	writes := func(line, name string) bool { return strings.HasPrefix(line, name+":") }
+	own, keep := []string{}, false
+	for _, line := range strings.Split(block, "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		// An indented line or a list item goes with the property above it.
+		if strings.TrimSpace(line) != "" && !strings.ContainsAny(line[:1], " \t-") {
+			keep = true
+			for _, name := range names {
+				keep = keep && !writes(line, name)
+			}
+			for _, f := range d.Fields {
+				if keep && writes(line, f.Name) {
+					return "", false
+				}
+			}
+		}
+		if keep {
+			own = append(own, line)
+		}
+	}
+	if len(own) == 0 {
+		return d.ComposePageBody(row, body), true
+	}
+	properties := strings.TrimSuffix(d.ComposePageBody(row, ""), "---\n")
+	if properties == "" {
+		properties = "---\n"
+	}
+	return properties + strings.Join(own, "\n") + "\n---\n" + strings.TrimLeft(body, "\n"), true
+}
+
 var (
 	pageNameBad = regexp.MustCompile(`[\\/:\x00-\x1f*?"<>|]`)
 	spaceRun    = regexp.MustCompile(`\s+`)

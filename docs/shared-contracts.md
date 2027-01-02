@@ -33,7 +33,8 @@ behavior fixtures from `ZenNotes/zennotes`, not another repository's source tree
 - `internal/database/testdata/database-formulas.cases.json` is what a formula in
   a `.base` database answers, from
   `packages/bridge-contract/fixtures/database-formulas.cases.json`: every
-  function, operator and error value, circles, and a value typed over a formula.
+  function, operator and error value, circles, a formula as it is typed, and a
+  value typed over one.
 - Adjacent `.source.json` files record each upstream path and SHA-256. Tests
   verify the checked-in bytes before interpreting the contract.
 

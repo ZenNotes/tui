@@ -276,6 +276,12 @@ func normalizeSidecar(raw *Object) (*Object, string, []Field, []View, string, ma
 	if pages != nil {
 		out.Set("pages", pagesObj)
 	}
+	// What a newer version, or someone by hand, keeps here stays as it is.
+	for _, k := range raw.keys {
+		if k != "version" && !out.has(k) {
+			out.Set(k, raw.values[k])
+		}
+	}
 	return out, idFieldID, fields, views, activeViewID, pages, true
 }
 
@@ -540,8 +546,32 @@ func (o *Ops) WriteSchema(csvPath string, doc *Doc) (*Doc, error) {
 	return written, nil
 }
 
+// NewDoc is an empty database that is not on disk yet: an id, a Name field and a
+// Table view, as the app makes one.
+func NewDoc() *Doc {
+	idField := Field{ID: GenID(), Name: "id", Type: "text", Hidden: true}
+	nameField := Field{ID: GenID(), Name: "Name", Type: "text"}
+	view, activeViewID := DefaultView([]Field{idField, nameField})
+	sidecar := NewObject()
+	sidecar.Set("version", json.Number("1"))
+	sidecar.Set("idFieldId", idField.ID)
+	sidecar.Set("fields", []any{fieldObject(idField), fieldObject(nameField)})
+	sidecar.Set("views", []any{view})
+	sidecar.Set("activeViewId", activeViewID)
+	doc := &Doc{Sidecar: sidecar, Rows: []Row{}}
+	_ = doc.Resync()
+	return doc
+}
+
 // CreateDatabase creates an empty database with an id and a Name field.
 func (o *Ops) CreateDatabase(folder vault.NoteFolder, subpath, title string) (*Doc, error) {
+	return o.CreateDatabaseFrom(folder, subpath, title, NewDoc(), nil)
+}
+
+// CreateDatabaseFrom creates a database with the fields, views and rows of doc,
+// which gets its path and title. allowed, when given, is asked about the folder
+// the database is about to get, whose name a counter may have changed.
+func (o *Ops) CreateDatabaseFrom(folder vault.NoteFolder, subpath, title string, doc *Doc, allowed func(formDir string) error) (*Doc, error) {
 	layout, err := o.io.VaultLayout()
 	if err != nil {
 		return nil, err
@@ -555,53 +585,45 @@ func (o *Ops) CreateDatabase(folder vault.NoteFolder, subpath, title string) (*D
 	csvFor := func(name string) string {
 		return CSVPathForFormDir(joinSub(dirRel, name+FormDirSuffix))
 	}
+	// A partial database still owns its directory, even without data.csv.
+	folders, err := o.io.ListFolders()
+	if err != nil {
+		return nil, err
+	}
+	occupied := map[string]bool{}
+	for _, f := range folders {
+		occupied[strings.ToLower(vaultRelDir(f.Folder, f.Subpath, layout))] = true
+	}
 	name := baseName
 	for n := 2; ; n++ {
-		existing, err := o.io.ReadFileTextOrNull(csvFor(name))
-		if err != nil {
-			return nil, err
-		}
-		if existing == nil {
-			break
+		if !occupied[strings.ToLower(FormDirFromCSVPath(csvFor(name)))] {
+			existing, err := o.io.ReadFileTextOrNull(csvFor(name))
+			if err != nil {
+				return nil, err
+			}
+			if existing == nil {
+				break
+			}
 		}
 		name = baseName + " " + strconv.Itoa(n)
 	}
 	csvPath := csvFor(name)
-	folderSub := joinSub(subpath, name+FormDirSuffix)
-
-	idField := Field{ID: GenID(), Name: "id", Type: "text", Hidden: true}
-	nameField := Field{ID: GenID(), Name: "Name", Type: "text"}
-	idField.raw = fieldObject(idField)
-	nameField.raw = fieldObject(nameField)
-	fields := []Field{idField, nameField}
-	view, activeViewID := DefaultView(fields)
-	sidecar := NewObject()
-	sidecar.Set("version", json.Number("1"))
-	sidecar.Set("idFieldId", idField.ID)
-	sidecar.Set("fields", []any{idField.raw, nameField.raw})
-	sidecar.Set("views", []any{view})
-	sidecar.Set("activeViewId", activeViewID)
-
-	if err := o.io.CreateFolder(folder, folderSub); err != nil {
+	if allowed != nil {
+		if err := allowed(FormDirFromCSVPath(csvPath)); err != nil {
+			return nil, err
+		}
+	}
+	doc.Path, doc.Title = csvPath, TitleFromCSVPath(csvPath)
+	if err := o.io.CreateFolder(folder, joinSub(subpath, name+FormDirSuffix)); err != nil {
 		return nil, err
 	}
-	if err := o.persistSidecar(csvPath, sidecar); err != nil {
+	if err := o.persistSidecar(csvPath, doc.Sidecar); err != nil {
 		return nil, err
 	}
-	if err := o.io.WriteFile(csvPath, SerializeRows(nil, fields)); err != nil {
+	if err := o.io.WriteFile(csvPath, SerializeRows(doc.Rows, doc.Fields)); err != nil {
 		return nil, err
 	}
-	v, _ := viewFromObject(view)
-	return &Doc{
-		Path:         csvPath,
-		Title:        TitleFromCSVPath(csvPath),
-		Sidecar:      sidecar,
-		IDFieldID:    idField.ID,
-		Fields:       fields,
-		Views:        []View{v},
-		ActiveViewID: activeViewID,
-		Rows:         []Row{},
-	}, nil
+	return doc, nil
 }
 
 // renameLooseCSV renames a loose CSV and its sidecar together.

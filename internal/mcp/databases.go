@@ -394,8 +394,17 @@ type pendingCell struct {
 	options []string
 }
 
-// fieldFor finds the field a client's key names: its name in any case, else its id.
+// fieldFor finds the field a client's key names, for its values to be set.
 func fieldFor(doc *database.Doc, key string) (database.Field, error) {
+	found, err := findField(doc, key)
+	if err == nil && found.ID == doc.IDFieldID {
+		return database.Field{}, errors.New("The id field cannot be set.")
+	}
+	return found, err
+}
+
+// findField finds the field a client's key names: its name in any case, else its id.
+func findField(doc *database.Doc, key string) (database.Field, error) {
 	var found *database.Field
 	for i := range doc.Fields {
 		if strings.ToLower(doc.Fields[i].Name) == strings.ToLower(key) {
@@ -419,9 +428,6 @@ func fieldFor(doc *database.Doc, key string) (database.Field, error) {
 			}
 		}
 		return database.Field{}, fmt.Errorf("No field named %q in %s. Fields: %s", key, doc.Title, strings.Join(names, ", "))
-	}
-	if found.ID == doc.IDFieldID {
-		return database.Field{}, errors.New("The id field cannot be set.")
 	}
 	return *found, nil
 }
@@ -549,13 +555,103 @@ func fieldResult(doc *database.Doc, f database.Field) orderedResult {
 		}{"optionsFrom", f.OptionsSource.Kind})
 	}
 	options := make([]string, 0, len(f.Options))
+	colors := orderedResult{}
 	for _, o := range f.Options {
 		options = append(options, o.Value)
+		if o.Color != "" {
+			colors = append(colors, struct {
+				key   string
+				value any
+			}{o.Value, o.Color})
+		}
 	}
-	return append(out, struct {
+	out = append(out, struct {
 		key   string
 		value any
 	}{"options", options})
+	if len(colors) > 0 {
+		out = append(out, struct {
+			key   string
+			value any
+		}{"optionColors", colors})
+	}
+	return out
+}
+
+// viewResult is a view as describe_database shows it, in the words
+// update_database takes: fields by name, whatever the view stores them as.
+func viewResult(doc *database.Doc, v database.View) orderedResult {
+	name := func(id string) string {
+		if f := doc.FieldByID(id); f != nil {
+			return f.Name
+		}
+		return id
+	}
+	shown := []string{}
+	for _, f := range doc.ViewFields(v.ID) {
+		shown = append(shown, f.Name)
+	}
+	filters := []orderedResult{}
+	for _, f := range v.Filters {
+		filter := orderedResult{{"field", name(f.FieldID)}, {"op", f.Op}}
+		if database.FilterNeedsValue(f.Op) {
+			filter = append(filter, struct {
+				key   string
+				value any
+			}{"value", f.Value})
+		}
+		filters = append(filters, filter)
+	}
+	match := "all"
+	if v.FilterConjunction == "or" {
+		match = "any"
+	}
+	sorts := []orderedResult{}
+	for _, s := range v.Sorts {
+		sorts = append(sorts, orderedResult{{"field", name(s.FieldID)}, {"direction", s.Direction}})
+	}
+	out := orderedResult{
+		{"id", v.ID},
+		{"name", v.Name},
+		{"type", v.Type},
+		{"fields", shown},
+		{"filters", filters},
+		{"match", match},
+		{"sorts", sorts},
+	}
+	if group := doc.BoardGroup(v); group != nil {
+		out = append(out, struct {
+			key   string
+			value any
+		}{"groupBy", group.Name})
+	}
+	return out
+}
+
+// describeResult is a database as describe_database answers it.
+func describeResult(doc *database.Doc) orderedResult {
+	fields := []orderedResult{}
+	for _, f := range doc.Fields {
+		if f.ID != doc.IDFieldID {
+			fields = append(fields, fieldResult(doc, f))
+		}
+	}
+	var titleField any
+	if f := doc.FieldByID(doc.TitleFieldID()); f != nil && f.ID != doc.IDFieldID {
+		titleField = f.Name
+	}
+	views := []orderedResult{}
+	for _, v := range doc.Views {
+		views = append(views, viewResult(doc, v))
+	}
+	return orderedResult{
+		{"title", doc.Title},
+		{"path", doc.Path},
+		{"rowCount", len(doc.Rows)},
+		{"titleField", titleField},
+		{"fields", fields},
+		{"views", views},
+	}
 }
 
 // persistRecord writes a changed database the cheaper way when its schema did not
@@ -576,8 +672,9 @@ func persistRecord(ops *database.Ops, doc *database.Doc, schemaChanged bool) (*d
 // mirrorPage writes a record's values into its page's frontmatter, keeping the
 // page's own text, as the app does when the page is opened. On the version read,
 // so a page saved meanwhile keeps what was saved. False, with nothing written,
-// for a page that is gone or out of the client's reach.
-func mirrorPage(ctx context.Context, b Backend, ops *database.Ops, visible func(string) bool, doc *database.Doc, row database.Row, page string) (bool, error) {
+// for a page that is gone or out of the client's reach, or that compose leaves as it
+// is.
+func mirrorPage(ctx context.Context, b Backend, ops *database.Ops, visible func(string) bool, page string, compose func(text string) (string, bool)) (bool, error) {
 	if !visible(page) {
 		return false, nil
 	}
@@ -588,10 +685,18 @@ func mirrorPage(ctx context.Context, b Backend, ops *database.Ops, visible func(
 		return false, nil
 	}
 	_, _, err := backend.RewriteNote(ctx, pageBackend(b), page, func(note vault.NoteContent) (string, bool, error) {
-		_, body, _ := vault.Frontmatter(note.Body)
-		return doc.ComposePageBody(row, body), true, nil
+		next, ok := compose(note.Body)
+		return next, ok && next != note.Body, nil
 	})
 	return err == nil, err
+}
+
+// pageOf writes a record's page anew from its row, keeping the page's own text.
+func pageOf(doc *database.Doc, row database.Row) func(string) (string, bool) {
+	return func(text string) (string, bool) {
+		_, body, _ := vault.Frontmatter(text)
+		return doc.ComposePageBody(row, body), true
+	}
 }
 
 const databaseArg = `"database":{"type":"string","description":"The database: its path from list_databases (or its .base folder), or a title only one database has."}`
@@ -600,7 +705,7 @@ func databaseTools() []toolDef {
 	return []toolDef{
 		{
 			name:        "list_databases",
-			description: "List the ZenNotes databases you can reach: `.base` folders whose rows live in data.csv and whose field types and views live in schema.json. Returns each database's title and its `path`, the reference the other database tools take. Never edit a database's files with the note or asset tools: read and change records with describe_database, list_records, read_record, create_record, update_record and delete_record.",
+			description: "List the ZenNotes databases you can reach: `.base` folders whose rows live in data.csv and whose field types and views live in schema.json. Returns each database's title and its `path`, the reference the other database tools take. Never edit a database's files with the note or asset tools: read and change records with describe_database, list_records, read_record, create_record, update_record and delete_record, and its fields and views with create_database, update_database, delete_field and delete_view.",
 			schema:      `{"type":"object","properties":{}}`,
 			handler: func(ctx context.Context, _ args, b Backend) (any, error) {
 				ops, visible, err := databaseAccess(ctx, b, AccessRead)
@@ -620,7 +725,7 @@ func databaseTools() []toolDef {
 		},
 		{
 			name:        "describe_database",
-			description: "Describe a database: its fields (id, name, type, and the options of a select or multi-select field), which field is a record's title, how many records it has, and its views. Call this before writing so each value fits its field. Field types: text, number, checkbox, date (YYYY-MM-DD), select, multiSelect, note (one [[link]]), noteMulti (several [[links]]).",
+			description: "Describe a database: its fields (id, name, type, and the options of a select or multi-select field), which field is a record's title, how many records it has, and its views with the fields they show, their filters and their sorts. Call this before writing so each value fits its field, and before update_database, which takes the same names. Field types: text, number, checkbox, date (YYYY-MM-DD), select, multiSelect, note (one [[link]]), noteMulti (several [[links]]).",
 			schema:      `{"type":"object","properties":{` + databaseArg + `},"required":["database"]}`,
 			handler: func(ctx context.Context, a args, b Backend) (any, error) {
 				ops, visible, err := databaseAccess(ctx, b, AccessRead)
@@ -635,28 +740,7 @@ func databaseTools() []toolDef {
 				if err != nil {
 					return nil, err
 				}
-				fields := []orderedResult{}
-				for _, f := range doc.Fields {
-					if f.ID != doc.IDFieldID {
-						fields = append(fields, fieldResult(doc, f))
-					}
-				}
-				var titleField any
-				if f := doc.FieldByID(doc.TitleFieldID()); f != nil && f.ID != doc.IDFieldID {
-					titleField = f.Name
-				}
-				views := []orderedResult{}
-				for _, v := range doc.Views {
-					views = append(views, orderedResult{{"name", v.Name}, {"type", v.Type}})
-				}
-				return orderedResult{
-					{"title", doc.Title},
-					{"path", doc.Path},
-					{"rowCount", len(doc.Rows)},
-					{"titleField", titleField},
-					{"fields", fields},
-					{"views", views},
-				}, nil
+				return describeResult(doc), nil
 			},
 		},
 		{
@@ -834,7 +918,7 @@ func databaseTools() []toolDef {
 				}
 				updated := *written.RowByID(row.ID)
 				if page := written.Pages[row.ID]; page != "" {
-					if _, err := mirrorPage(ctx, b, ops, visible, written, updated, page); err != nil {
+					if _, err := mirrorPage(ctx, b, ops, visible, page, pageOf(written, updated)); err != nil {
 						return nil, err
 					}
 				}
@@ -881,7 +965,7 @@ func databaseTools() []toolDef {
 				// read them from, so a failure leaves both.
 				standing := false
 				if own {
-					if standing, err = mirrorPage(ctx, b, ops, visible, doc, row, page); err != nil {
+					if standing, err = mirrorPage(ctx, b, ops, visible, page, pageOf(doc, row)); err != nil {
 						return nil, err
 					}
 				}

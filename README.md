@@ -1168,7 +1168,10 @@ trash and databases. For a `.base` database, `list_databases` and
 `delete_record` work on its records by their stable ids, with the app's rules
 for each field type and for record pages, so an assistant never edits
 `data.csv` or `schema.json` itself. Formulas are worked out with every
-change, and `describe_database` shows a column's formula. They include everything the desktop's MCP
+change, and `describe_database` shows a column's formula. `create_database`
+makes a database with its fields, options, formulas and views in one call,
+`update_database` changes them, and `delete_field` and `delete_view` remove
+one. A call that is refused writes nothing. They include everything the desktop's MCP
 server offers, plus these, which it does not have yet:
 
 | Tool | What it does |

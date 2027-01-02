@@ -241,6 +241,9 @@ func (d *Doc) RetypeField(id, typ string) error {
 			values := []string{strings.TrimSpace(raw)}
 			if typ == "multiSelect" {
 				values = SplitMultiSelect(raw)
+			} else if strings.Contains(raw, ",") {
+				// No option holds a comma, so none could stand for this cell.
+				continue
 			}
 			for _, val := range values {
 				d.EnsureSelectOption(id, val)
@@ -495,6 +498,20 @@ func (d *Doc) SetViewFilters(viewID string, filters []FilterRule, conjunction st
 	return d.Resync()
 }
 
+// SetFilterMatch says whether a record must pass any of a view's filters or all.
+func (d *Doc) SetFilterMatch(viewID string, matchAny bool) error {
+	v := d.viewObject(viewID)
+	if v == nil {
+		return fmt.Errorf("unknown view")
+	}
+	if matchAny {
+		v.Set("filterConjunction", "or")
+	} else {
+		v.Delete("filterConjunction")
+	}
+	return d.Resync()
+}
+
 // FilterOps lists the operators that make sense for a field type.
 func FilterOps(fieldType string) []string {
 	switch fieldType {
@@ -669,6 +686,17 @@ func (d *Doc) SetGroupBy(viewID, fieldID string) error {
 	return d.Resync()
 }
 
+// SetBoardGroup points a board at a select field and leaves its column order, as
+// the desktop's Group by menu does.
+func (d *Doc) SetBoardGroup(viewID, fieldID string) error {
+	v := d.viewObject(viewID)
+	if v == nil {
+		return fmt.Errorf("unknown view")
+	}
+	v.Set("groupByFieldId", fieldID)
+	return d.Resync()
+}
+
 // SetBoardColumnOrder stores the column order of a board view.
 func (d *Doc) SetBoardColumnOrder(viewID string, order []string) error {
 	v := d.viewObject(viewID)
@@ -723,6 +751,209 @@ func (d *Doc) RemoveSelectOption(fieldID, value string) error {
 		kept = append(kept, entry)
 	}
 	o.Set("options", kept)
+	return d.Resync()
+}
+
+// OptionUses counts the records whose cell holds an option of a select field.
+func (d *Doc) OptionUses(fieldID, value string) int {
+	f := d.FieldByID(fieldID)
+	if f == nil {
+		return 0
+	}
+	uses := 0
+	for _, r := range d.Rows {
+		if f.Type == "multiSelect" {
+			if indexOf(SplitMultiSelect(r.Cells[fieldID]), value) >= 0 {
+				uses++
+			}
+		} else if strings.TrimSpace(r.Cells[fieldID]) == value {
+			uses++
+		}
+	}
+	return uses
+}
+
+// SetSelectOptions makes values the whole list of a select field's options, in
+// that order. One that stays keeps its id and color. One that goes takes the
+// filters and board columns naming it along, as the app's Delete option does; the
+// cells are the caller's to ask about first (OptionUses).
+func (d *Doc) SetSelectOptions(fieldID string, values []string) error {
+	o := d.fieldObject(fieldID)
+	if o == nil {
+		return fmt.Errorf("unknown field")
+	}
+	existing := o.Array("options")
+	next := make([]any, 0, len(values))
+	for _, value := range values {
+		var entry *Object
+		for _, e := range existing {
+			if opt, ok := e.(*Object); ok && opt.String("value") == value {
+				entry = opt
+				break
+			}
+		}
+		if entry == nil {
+			entry = NewObject()
+			entry.Set("id", GenID())
+			entry.Set("value", value)
+		}
+		next = append(next, entry)
+	}
+	o.Set("options", next)
+	for _, e := range existing {
+		opt, ok := e.(*Object)
+		if !ok || indexOf(values, opt.String("value")) >= 0 {
+			continue
+		}
+		gone := opt.String("value")
+		for _, entry := range d.Sidecar.Array("views") {
+			v, ok := entry.(*Object)
+			if !ok {
+				continue
+			}
+			filters := []any{}
+			for _, fe := range v.Array("filters") {
+				if fo, ok := fe.(*Object); ok && fo.String("fieldId") == fieldID && fo.String("value") == gone {
+					continue
+				}
+				filters = append(filters, fe)
+			}
+			v.Set("filters", filters)
+			if v.has("boardColumnOrder") && d.groupsBy(v, fieldID) {
+				v.Set("boardColumnOrder", anyStrings(without(stringsFromArray(v.Array("boardColumnOrder")), gone)))
+			}
+		}
+	}
+	return d.Resync()
+}
+
+// BoardGroup is the field a board groups its records by: the select field it
+// names, or the first one when it names none, as the Board picks it.
+func (d *Doc) BoardGroup(v View) *Field {
+	if v.Type != "board" {
+		return nil
+	}
+	return d.groupField(v.GroupByFieldID)
+}
+
+func (d *Doc) groupField(named string) *Field {
+	var first *Field
+	for i := range d.Fields {
+		f := &d.Fields[i]
+		if f.Type != "select" {
+			continue
+		}
+		if f.ID == named {
+			return f
+		}
+		if first == nil {
+			first = f
+		}
+	}
+	return first
+}
+
+func (d *Doc) groupsBy(v *Object, fieldID string) bool {
+	f := d.groupField(v.String("groupByFieldId"))
+	return f != nil && f.ID == fieldID
+}
+
+// RenameSelectOption renames an option of a select field. The name is what the
+// cells hold, so they change with it, and so do the filters and board column
+// orders that name it. A formula spelling the old name out is left as typed.
+// Mirrors renameSelectOption in the app's shared-domain database-records.ts.
+func (d *Doc) RenameSelectOption(fieldID, value, name string) error {
+	o := d.fieldObject(fieldID)
+	if o == nil {
+		return fmt.Errorf("unknown field")
+	}
+	for _, entry := range o.Array("options") {
+		if opt, ok := entry.(*Object); ok && opt.String("value") == value {
+			opt.Set("value", name)
+			opt.Delete("label")
+		}
+	}
+	for i := range d.Rows {
+		if strings.TrimSpace(d.Rows[i].Cells[fieldID]) == value {
+			d.Rows[i].Cells[fieldID] = name
+		}
+	}
+	for _, entry := range d.Sidecar.Array("views") {
+		v, ok := entry.(*Object)
+		if !ok {
+			continue
+		}
+		for _, fe := range v.Array("filters") {
+			if fo, ok := fe.(*Object); ok && fo.String("fieldId") == fieldID && fo.String("value") == value {
+				fo.Set("value", name)
+			}
+		}
+		if v.has("boardColumnOrder") && d.groupsBy(v, fieldID) {
+			order := stringsFromArray(v.Array("boardColumnOrder"))
+			for i, key := range order {
+				if key == value {
+					order[i] = name
+				}
+			}
+			v.Set("boardColumnOrder", anyStrings(order))
+		}
+	}
+	return d.Resync()
+}
+
+// ViewFields are the fields a view shows, in its order, as the app draws them: a
+// table's columns, or what a board's cards carry. A board with no list of its own
+// shows every field; never the id, nor a field the schema hides.
+func (d *Doc) ViewFields(viewID string) []Field {
+	v := d.viewObject(viewID)
+	if v == nil {
+		return nil
+	}
+	ids, hidden := []string{}, []string{}
+	if v.String("type") == "board" {
+		if v.has("cardFieldIds") {
+			ids = stringsFromArray(v.Array("cardFieldIds"))
+		} else {
+			for _, f := range d.Fields {
+				ids = append(ids, f.ID)
+			}
+		}
+	} else {
+		ids, hidden = d.columnOrderFor(v), stringsFromArray(v.Array("hiddenFieldIds"))
+	}
+	out := []Field{}
+	for _, id := range ids {
+		if f := d.FieldByID(id); f != nil && !f.Hidden && id != d.IDFieldID && indexOf(hidden, id) < 0 {
+			out = append(out, *f)
+		}
+	}
+	return out
+}
+
+// SetViewFields makes a view show these fields, in this order: a table's columns,
+// or what a board's cards carry. A table's other columns are hidden and keep their
+// order behind them. The id column stays as it is.
+func (d *Doc) SetViewFields(viewID string, fieldIDs []string) error {
+	v := d.viewObject(viewID)
+	if v == nil {
+		return fmt.Errorf("unknown view")
+	}
+	if v.String("type") == "board" {
+		return d.SetCardFields(viewID, fieldIDs)
+	}
+	order, hidden := []string{d.IDFieldID}, []string{}
+	if id := d.FieldByID(d.IDFieldID); (id != nil && id.Hidden) || indexOf(stringsFromArray(v.Array("hiddenFieldIds")), d.IDFieldID) >= 0 {
+		hidden = append(hidden, d.IDFieldID)
+	}
+	order = append(order, fieldIDs...)
+	for _, id := range d.columnOrderFor(v) {
+		if id != d.IDFieldID && indexOf(fieldIDs, id) < 0 {
+			order = append(order, id)
+			hidden = append(hidden, id)
+		}
+	}
+	v.Set("columnOrder", anyStrings(order))
+	v.Set("hiddenFieldIds", anyStrings(hidden))
 	return d.Resync()
 }
 

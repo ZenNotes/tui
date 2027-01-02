@@ -81,6 +81,10 @@ func TestSharedDatabaseFormulasContract(t *testing.T) {
 		Shown []struct {
 			Stored, Shown string
 		} `json:"shown"`
+		Entered []struct {
+			Typed, Stored string
+			Problem       *string
+		} `json:"entered"`
 		TypedOver []struct {
 			Name  string          `json:"name"`
 			Field json.RawMessage `json:"field"`
@@ -93,7 +97,7 @@ func TestSharedDatabaseFormulasContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	if fixture.SchemaVersion != 1 || len(fixture.Formulas) == 0 || len(fixture.Databases) == 0 ||
-		len(fixture.Shown) == 0 || len(fixture.TypedOver) == 0 {
+		len(fixture.Shown) == 0 || len(fixture.Entered) == 0 || len(fixture.TypedOver) == 0 {
 		t.Fatal("unsupported or empty database formulas contract fixture")
 	}
 	var provenance struct{ Sha256 string }
@@ -145,6 +149,18 @@ func TestSharedDatabaseFormulasContract(t *testing.T) {
 	for _, tc := range fixture.Shown {
 		if got := showFormula(tc.Stored, table.Fields); got != tc.Shown {
 			t.Errorf("%s shows as %s, want %s", tc.Stored, got, tc.Shown)
+		}
+	}
+	for _, tc := range fixture.Entered {
+		if got := storeFormula(tc.Typed, table.Fields); got != tc.Stored {
+			t.Errorf("%s is stored as %s, want %s", tc.Typed, got, tc.Stored)
+		}
+		want := ""
+		if tc.Problem != nil {
+			want = *tc.Problem
+		}
+		if got := formulaProblem(tc.Stored, table.Fields); got != want {
+			t.Errorf("%s: problem %q, want %q", tc.Stored, got, want)
 		}
 	}
 	for _, tc := range fixture.TypedOver {
