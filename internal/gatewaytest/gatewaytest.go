@@ -118,6 +118,30 @@ func (g *Gateway) setHTTPS(address string) {
 	g.httpsTo = address
 }
 
+// HangHTTP takes http requests and never answers them, until the test ends.
+func (g *Gateway) HangHTTP(t testing.TB) {
+	released := make(chan struct{})
+	t.Cleanup(func() { close(released) })
+	g.SendTo(func(r *http.Request) string {
+		select {
+		case <-released:
+		case <-r.Context().Done():
+		}
+		return ""
+	})
+}
+
+// HoldHTTP leaves http requests unanswered until the returned function breaks
+// their connections off.
+func (g *Gateway) HoldHTTP() (breakOff func()) {
+	broken := make(chan struct{})
+	g.SendTo(func(*http.Request) string {
+		<-broken
+		panic(http.ErrAbortHandler)
+	})
+	return func() { close(broken) }
+}
+
 // Take is what reached the gateway since the last call, as
 // "http /api/vault" with " +secrets" when a token or extra header was sent.
 func (g *Gateway) Take() []string {

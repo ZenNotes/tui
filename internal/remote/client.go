@@ -129,10 +129,10 @@ type Client struct {
 
 	// inProcess: requests never leave the process, so there is nothing to ask.
 	inProcess bool
-	// asking is held while the server is asked where it lives, mu only to read
-	// or change the two below: Address never waits for the network.
-	asking sync.Mutex
-	mu     sync.Mutex
+	// mu is only held to read or change the fields below, never for the network.
+	mu sync.Mutex
+	// asking is the question the server is being asked right now, if any.
+	asking *addressQuestion
 	// address is where requests go, empty until the first one; answered is set
 	// once a moved server has answered there.
 	address  string
@@ -164,10 +164,18 @@ func (c *Client) Address() string {
 	return c.BaseURL
 }
 
+// addressQuestion is one "where do you live" to the server. Everyone who needs
+// the answer waits for the same one.
+type addressQuestion struct {
+	done    chan struct{} // closed once address and err are set
+	address string
+	err     error
+}
+
 // resolveAddress is where a request may go with the token and the headers on
 // it. Every request starts here. The first one to an http address asks the
 // server whether it lives at https (SecureServerAddress); a question that got
-// no answer is asked again next time.
+// no answer is asked again by the next request.
 func (c *Client) resolveAddress(ctx context.Context) (string, error) {
 	if c.headersErr != nil {
 		return "", c.headersErr
@@ -175,22 +183,40 @@ func (c *Client) resolveAddress(ctx context.Context) (string, error) {
 	if c.inProcess {
 		return c.BaseURL, nil
 	}
-	c.asking.Lock()
-	defer c.asking.Unlock()
 	c.mu.Lock()
-	known := c.address
-	c.mu.Unlock()
-	if known != "" {
+	if c.address == "" && HTTPSAddressFor(c.BaseURL) == "" {
+		c.address = c.BaseURL // nothing to ask
+	}
+	if known := c.address; known != "" {
+		c.mu.Unlock()
 		return known, nil
 	}
-	address, err := SecureServerAddress(ctx, c.BaseURL)
-	if err != nil {
-		return "", err
+	q := c.asking
+	if q == nil {
+		q = &addressQuestion{done: make(chan struct{})}
+		c.asking = q
+		go c.ask(q)
 	}
-	c.mu.Lock()
-	c.address = address
 	c.mu.Unlock()
-	return address, nil
+	select {
+	case <-q.done:
+		return q.address, q.err
+	case <-ctx.Done():
+		return "", newConnectionError(c.BaseURL, ctx.Err())
+	}
+}
+
+// ask belongs to no single caller, so one that gives up does not end it for
+// the others. SecureServerAddress has a time limit of its own.
+func (c *Client) ask(q *addressQuestion) {
+	q.address, q.err = SecureServerAddress(context.Background(), c.BaseURL)
+	c.mu.Lock()
+	if q.err == nil {
+		c.address = q.address
+	}
+	c.asking = nil
+	c.mu.Unlock()
+	close(q.done)
 }
 
 // serverAnswered notes a good answer that came from `from`. The first one at

@@ -2,6 +2,7 @@ package remote_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"reflect"
 	"strings"
@@ -209,4 +210,69 @@ func TestRedirectDownToHTTPIsNotFollowed(t *testing.T) {
 		t.Error("the change feed followed it")
 	}
 	wantSeen(t, g, "https /api/vault +secrets", "https /api/watch +secrets")
+}
+
+// Callers used to wait for one another: a server that takes connections but
+// never answers held each of them for its full time limit, one by one.
+func TestHangingServerHoldsNobodyBeyondTheirOwnLimit(t *testing.T) {
+	g := gatewaytest.Start(t)
+	g.HangHTTP(t)
+	c, _ := client(plainAddress)
+	patient, give := context.WithCancel(context.Background())
+	first := make(chan error, 1)
+	go func() {
+		_, err := c.GetCurrentVault(patient)
+		first <- err
+	}()
+	started := time.Now()
+	var wait sync.WaitGroup
+	for range 4 {
+		wait.Go(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+			defer cancel()
+			if _, err := c.GetCurrentVault(ctx); !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("error %v", err)
+			}
+		})
+	}
+	wait.Wait()
+	if took := time.Since(started); took > 5*time.Second {
+		t.Errorf("four callers with a 200 ms limit took %s", took)
+	}
+	select {
+	case err := <-first:
+		t.Errorf("the others gave up for the first one too: %v", err)
+	default:
+	}
+	give()
+	if err := <-first; !errors.Is(err, context.Canceled) {
+		t.Errorf("error %v", err)
+	}
+	wantSeen(t, g, "http /api/capabilities")
+}
+
+func TestWaitingCallersShareAFailedQuestion(t *testing.T) {
+	g := gatewaytest.Start(t)
+	refuse := g.HoldHTTP()
+	c, _ := client(plainAddress)
+	failed := make(chan error, 4)
+	for range cap(failed) {
+		go func() {
+			_, err := c.GetCurrentVault(context.Background())
+			failed <- err
+		}()
+	}
+	time.Sleep(200 * time.Millisecond) // let all of them wait
+	refuse()
+	for range cap(failed) {
+		if err := <-failed; err == nil || !strings.Contains(err.Error(), "Could not connect to the ZenNotes server at "+plainAddress) {
+			t.Errorf("error %v", err)
+		}
+	}
+	wantSeen(t, g, "http /api/capabilities")
+	// The next request asks again.
+	g.AnswerHTTP()
+	if _, err := c.GetCurrentVault(context.Background()); err != nil {
+		t.Error(err)
+	}
 }
