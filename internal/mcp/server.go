@@ -1265,7 +1265,7 @@ func DescribeToolError(err error, b Backend) string {
 	if status := remote.StatusOf(err); status == 401 || status == 403 {
 		serverURL := ""
 		if r, ok := b.(*backend.Remote); ok {
-			serverURL = r.Client().BaseURL
+			serverURL = r.Client().Address()
 			// The environment outranks a saved token, so a stale one there
 			// keeps failing however often `zn connect` runs.
 			if fromEnv := strings.TrimSpace(os.Getenv(backend.RemoteTokenEnv)); fromEnv != "" && r.Client().AuthToken == fromEnv {

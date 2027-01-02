@@ -1,0 +1,182 @@
+// Package gatewaytest stands in for a server behind a proxy or an access
+// gateway, for tests: every request to *.example.com goes to it, ports 80 and
+// 443 included, and it notes what reached which side and whether the token or
+// an extra header was on it.
+package gatewaytest
+
+import (
+	"context"
+	"crypto/tls"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+
+	"github.com/coder/websocket"
+)
+
+// Token is the one the server behind the gateway takes.
+const Token = "gateway-test-token"
+
+// Header is an extra header the gateway looks for.
+const Header = "CF-Access-Client-Id"
+
+// Gateway sends http on to https unless told otherwise.
+type Gateway struct {
+	mu sync.Mutex
+	// Where a request to either side is sent on to, "" to answer it there.
+	location, secureLocation func(r *http.Request) string
+	httpsTo                  string
+	seen                     []string
+
+	plain, secure *httptest.Server
+}
+
+// Start points the process's default transport at a new gateway until the
+// test ends.
+func Start(t testing.TB) *Gateway {
+	t.Helper()
+	g := &Gateway{secureLocation: func(*http.Request) string { return "" }}
+	g.SendTo(func(r *http.Request) string { return "https://" + r.Host + r.URL.RequestURI() })
+	g.plain = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		g.note("http", r)
+		g.mu.Lock()
+		location := g.location
+		g.mu.Unlock()
+		answer(w, r, location(r))
+	}))
+	g.secure = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		g.note("https", r)
+		g.mu.Lock()
+		location := g.secureLocation
+		g.mu.Unlock()
+		answer(w, r, location(r))
+	}))
+	g.httpsTo = g.secure.Listener.Addr().String()
+	trusted := g.secure.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
+	var dialer net.Dialer
+	transport := &http.Transport{
+		TLSClientConfig: &tls.Config{RootCAs: trusted},
+		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			host, port, _ := net.SplitHostPort(address)
+			if strings.HasSuffix(strings.ToLower(host), ".example.com") {
+				switch port {
+				case "443":
+					g.mu.Lock()
+					address = g.httpsTo
+					g.mu.Unlock()
+					if address == "" {
+						return nil, &net.OpError{Op: "dial", Net: network, Err: syscall.ECONNREFUSED}
+					}
+				default:
+					address = g.plain.Listener.Addr().String()
+				}
+			}
+			return dialer.DialContext(ctx, network, address)
+		},
+	}
+	previous := http.DefaultTransport
+	http.DefaultTransport = transport
+	t.Cleanup(func() {
+		http.DefaultTransport = previous
+		transport.CloseIdleConnections()
+		g.plain.Close()
+		g.secure.Close()
+	})
+	return g
+}
+
+// SendTo changes where http requests are sent.
+func (g *Gateway) SendTo(location func(r *http.Request) string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.location = location
+}
+
+// SendHTTPSTo changes where https requests are sent.
+func (g *Gateway) SendHTTPSTo(location func(r *http.Request) string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.secureLocation = location
+}
+
+// AnswerHTTP stops redirecting: http answers like the server itself.
+func (g *Gateway) AnswerHTTP() { g.SendTo(func(*http.Request) string { return "" }) }
+
+// CloseHTTPS refuses connections to port 443.
+func (g *Gateway) CloseHTTPS() { g.setHTTPS("") }
+
+// PlainHTTPS has port 443 answer in plain http.
+func (g *Gateway) PlainHTTPS() { g.setHTTPS(g.plain.Listener.Addr().String()) }
+
+func (g *Gateway) setHTTPS(address string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.httpsTo = address
+}
+
+// Take is what reached the gateway since the last call, as
+// "http /api/vault" with " +secrets" when a token or extra header was sent.
+func (g *Gateway) Take() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	seen := g.seen
+	g.seen = nil
+	return seen
+}
+
+// Leaked lists what carried a secret over http.
+func Leaked(seen []string) []string {
+	var out []string
+	for _, s := range seen {
+		if strings.HasPrefix(s, "http ") && strings.HasSuffix(s, "+secrets") {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func (g *Gateway) note(side string, r *http.Request) {
+	entry := side + " " + r.URL.Path
+	if r.Header.Get("Authorization") != "" || r.Header.Get(Header) != "" {
+		entry += " +secrets"
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.seen = append(g.seen, entry)
+}
+
+func answer(w http.ResponseWriter, r *http.Request, location string) {
+	if location != "" {
+		w.Header().Set("Location", location)
+		w.WriteHeader(http.StatusFound)
+		return
+	}
+	path := r.URL.Path[strings.LastIndex(r.URL.Path, "/api/")+1:]
+	if path != "api/capabilities" && r.Header.Get("Authorization") != "Bearer "+Token {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if path == "api/watch" {
+		if conn, err := websocket.Accept(w, r, nil); err == nil {
+			_ = conn.Write(r.Context(), websocket.MessageText, []byte(`{"kind":"change","path":"A.md"}`))
+			_, _, _ = conn.Read(r.Context())
+			_ = conn.CloseNow()
+		}
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	body := `{}`
+	switch path {
+	case "api/vault":
+		body = `{"root":"/srv/notes","name":"notes"}`
+	case "api/notes", "api/folders":
+		body = `[]`
+	case "api/version":
+		body = `{"version":"9.9.9"}`
+	}
+	_, _ = w.Write([]byte(body))
+}

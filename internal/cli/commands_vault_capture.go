@@ -11,6 +11,7 @@ import (
 
 	"github.com/ZenNotes/tui/internal/backend"
 	"github.com/ZenNotes/tui/internal/config"
+	"github.com/ZenNotes/tui/internal/remote"
 	"github.com/ZenNotes/tui/internal/vault"
 )
 
@@ -118,7 +119,7 @@ func cmdVaultList(args Args) error {
 		if kind == "local" {
 			return defaultTarget.Kind == backend.KindLocal && root != "" && filepath.Clean(root) == filepath.Clean(defaultTarget.Root)
 		}
-		return defaultTarget.Kind == backend.KindRemote && strings.EqualFold(strings.TrimRight(baseURL, "/"), strings.TrimRight(defaultTarget.BaseURL, "/"))
+		return defaultTarget.Kind == backend.KindRemote && remote.ServerKey(baseURL) == remote.ServerKey(defaultTarget.BaseURL)
 	}
 	entries := []vaultListEntry{}
 	seenRoot := map[string]bool{}
@@ -128,7 +129,7 @@ func cmdVaultList(args Args) error {
 		entries = append(entries, vaultListEntry{Name: v.Name, Kind: "local", Source: sourceTerminal, Root: v.Root, IsDefault: isDefault("local", v.Root, "")})
 	}
 	for _, s := range ws.Servers {
-		seenURL[strings.ToLower(strings.TrimRight(s.URL, "/"))] = true
+		seenURL[remote.ServerKey(s.URL)] = true
 		entries = append(entries, vaultListEntry{Name: s.Name, Kind: "remote", Source: sourceTerminal, BaseURL: s.URL, IsDefault: isDefault("remote", "", s.URL)})
 	}
 	for _, v := range config.KnownVaults() {
@@ -138,7 +139,7 @@ func cmdVaultList(args Args) error {
 		entries = append(entries, vaultListEntry{Name: v.Name, Kind: "local", Source: sourceApp, Root: v.Root, LastOpenedAt: v.LastOpenedAt, IsDefault: isDefault("local", v.Root, "")})
 	}
 	for _, p := range config.RemoteProfiles() {
-		if seenURL[strings.ToLower(strings.TrimRight(p.BaseURL, "/"))] {
+		if seenURL[remote.ServerKey(p.BaseURL)] {
 			continue
 		}
 		entries = append(entries, vaultListEntry{Name: p.Name, Kind: "remote", Source: sourceApp, BaseURL: p.BaseURL, LastOpenedAt: p.LastConnectedAt, IsDefault: isDefault("remote", "", p.BaseURL)})

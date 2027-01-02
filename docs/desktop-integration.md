@@ -135,7 +135,11 @@ The desktop keeps server tokens in the OS secret store, which zn cannot read. Wh
 neither `--token`, `ZENNOTES_REMOTE_TOKEN` nor the desktop profile supplies one, app
 mode uses the token `zn connect` saved for the same server URL. The lookup is keyed
 by the URL the desktop selected, so it authenticates that server and never selects
-a different one. Since desktop 2.69 the app can write that entry itself, on request:
+a different one. For an `https://` URL it also finds a token saved under the same
+address with `http://`, for a server that moved up to https; never the other way
+around. Both apps read an address by the same rule
+(`packages/shared-domain/src/server-address.ts` there, `internal/remote/address.go`
+here), because the address is the key. Since desktop 2.69 the app can write that entry itself, on request:
 Settings > Connectors > Server token > Let assistants use it (the page is named
 MCP before desktop 2.96). It writes the same
 `credentials.toml` line `zn connect --no-default` would, removes it again on Stop

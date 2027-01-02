@@ -32,12 +32,7 @@ func (c *Client) ImportAsset(ctx context.Context, note, name string, body io.Rea
 	if err = writer.Close(); err != nil {
 		return vault.ImportedAsset{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/api/assets/upload", &data)
-	if err != nil {
-		return vault.ImportedAsset{}, err
-	}
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-	resp, err := c.send(req, "/api/assets/upload")
+	resp, err := c.send(ctx, http.MethodPost, "/api/assets/upload", writer.FormDataContentType(), &data)
 	if err != nil {
 		return vault.ImportedAsset{}, err
 	}

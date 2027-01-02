@@ -9,7 +9,9 @@ import (
 
 	"github.com/ZenNotes/tui/internal/vim"
 
+	"github.com/ZenNotes/tui/internal/backend"
 	"github.com/ZenNotes/tui/internal/config"
+	"github.com/ZenNotes/tui/internal/remote"
 )
 
 // sessionFile remembers open tabs and sidebar state per vault.
@@ -151,6 +153,14 @@ func (a *App) saveSession() {
 func (a *App) restoreSession() {
 	f := readSessionFile()
 	st, ok := f.Vaults[a.sessionKey()]
+	if !ok && a.opts.Target.Kind == backend.KindRemote {
+		// Saved under the http address, before the server moved to https.
+		for key, saved := range f.Vaults {
+			if remote.HTTPSAddressFor(key) != "" && remote.ServerKey(key) == remote.ServerKey(a.sessionKey()) {
+				st, ok = saved, true
+			}
+		}
+	}
 	if !ok {
 		return
 	}

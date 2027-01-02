@@ -9,8 +9,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/ZenNotes/tui/internal/remote"
 )
 
 // zn keeps its own list of vaults and servers next to config.toml, so a
@@ -160,9 +163,18 @@ func saveCredentials(c credentials) error {
 	return writeFileAtomic(CredentialsPath(), buf.Bytes(), 0o600)
 }
 
-// LoadToken is the stored token for a server URL, or "".
+// LoadToken is the stored token for a server URL, or "". For an https address
+// it also finds the one saved under the http address the server moved up from.
+// Not the other way around: a token saved for https is never handed to an
+// address that may answer in the clear.
 func LoadToken(baseURL string) string {
-	return strings.TrimSpace(loadCredentials().Tokens[tokenKey(baseURL)])
+	c := loadCredentials()
+	for _, key := range tokenKeys(baseURL) {
+		if token := strings.TrimSpace(c.Tokens[key]); token != "" {
+			return token
+		}
+	}
+	return ""
 }
 
 // SaveToken stores a server token, replacing any previous one.
@@ -172,21 +184,85 @@ func SaveToken(baseURL, token string) error {
 	return saveCredentials(c)
 }
 
-// DeleteToken forgets a server token.
+// DeleteToken forgets a server token, wherever LoadToken would find it.
 func DeleteToken(baseURL string) error {
 	c, err := loadCredentialsFile()
 	if err != nil {
 		return err
 	}
-	if _, ok := c.Tokens[tokenKey(baseURL)]; !ok {
+	found := false
+	for _, key := range tokenKeys(baseURL) {
+		if _, ok := c.Tokens[key]; ok {
+			delete(c.Tokens, key)
+			found = true
+		}
+	}
+	if !found {
 		return nil
 	}
-	delete(c.Tokens, tokenKey(baseURL))
 	return saveCredentials(c)
 }
 
+// tokenKey is an address as credentials.toml keys it. The desktop app and its
+// MCP server read and write the same keys (serverTokenKey in zn-credentials.ts).
 func tokenKey(baseURL string) string {
 	return strings.ToLower(strings.TrimRight(strings.TrimSpace(baseURL), "/"))
+}
+
+// tokenKeys is where the token for an address may be, the address itself
+// first, then the http ones it is the https twin of.
+func tokenKeys(baseURL string) []string {
+	key := tokenKey(baseURL)
+	keys := []string{key}
+	rest, https := strings.CutPrefix(key, "https://")
+	if !https {
+		return keys
+	}
+	host, path, hasPath := strings.Cut(rest, "/")
+	if hasPath {
+		path = "/" + path
+	}
+	for _, twin := range []string{"http://" + host + path, "http://" + host + ":80" + path} {
+		if remote.HTTPSAddressFor(twin) == key {
+			keys = append(keys, twin)
+		}
+	}
+	return keys
+}
+
+var moveMu sync.Mutex
+
+// MoveServer keeps the https address of a server saved at its http one, once
+// it has answered there. The token is copied, not moved: one saved with
+// `zn connect` stays where its owner put it, and a desktop app that still has
+// the http address looks for it there. A server only the desktop app saved is
+// the app's to move.
+func MoveServer(from, to string) error {
+	// Several connections can find out at the same moment.
+	moveMu.Lock()
+	defer moveMu.Unlock()
+	ws, err := LoadWorkspacesFile()
+	if err != nil {
+		return err
+	}
+	moved := false
+	for i := range ws.Servers {
+		if tokenKey(ws.Servers[i].URL) == tokenKey(from) {
+			ws.Servers[i].URL = to
+			moved = true
+		}
+	}
+	if !moved {
+		return nil
+	}
+	c := loadCredentials()
+	if token := c.Tokens[tokenKey(from)]; strings.TrimSpace(token) != "" && strings.TrimSpace(c.Tokens[tokenKey(to)]) == "" {
+		c.Tokens[tokenKey(to)] = token
+		if err := saveCredentials(c); err != nil {
+			return err
+		}
+	}
+	return SaveWorkspaces(ws)
 }
 
 func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
@@ -220,7 +296,8 @@ func (ws Workspaces) FindVault(selector string) *LocalWorkspace {
 	return nil
 }
 
-// FindServer matches a saved server by name (case-insensitive) or URL.
+// FindServer matches a saved server by name (case-insensitive) or URL. An http
+// address and its https twin name the same server.
 func (ws Workspaces) FindServer(selector string) *ServerWorkspace {
 	needle := strings.TrimSpace(selector)
 	if needle == "" {
@@ -228,7 +305,15 @@ func (ws Workspaces) FindServer(selector string) *ServerWorkspace {
 	}
 	for i := range ws.Servers {
 		s := &ws.Servers[i]
-		if strings.EqualFold(s.Name, needle) || tokenKey(s.URL) == tokenKey(needle) || tokenKey(s.URL) == tokenKey("http://"+needle) || tokenKey(s.URL) == tokenKey("https://"+needle) {
+		if strings.EqualFold(s.Name, needle) {
+			return s
+		}
+		key := remote.ServerKey(s.URL)
+		if remote.HasScheme(needle) {
+			if key == remote.ServerKey(needle) {
+				return s
+			}
+		} else if key == remote.ServerKey("http://"+needle) || key == remote.ServerKey("https://"+needle) {
 			return s
 		}
 		// A bare host names the server too: `zn use notes.example.com`.
@@ -237,6 +322,18 @@ func (ws Workspaces) FindServer(selector string) *ServerWorkspace {
 		}
 	}
 	return nil
+}
+
+// AddressFor is where to reach a server that selector found: its saved
+// address, or the other scheme when the selector is an address that spells one
+// out. Typing https:// must not end at a saved http://, and typing http:// is
+// how to reach a server that no longer has https.
+func (s ServerWorkspace) AddressFor(selector string) string {
+	https := func(address string) bool { return strings.HasPrefix(tokenKey(address), "https://") }
+	if remote.HasScheme(selector) && https(selector) != https(s.URL) && remote.ServerKey(selector) == remote.ServerKey(s.URL) {
+		return remote.NormalizeBaseURL(selector)
+	}
+	return s.URL
 }
 
 // Names lists every saved workspace name, vaults first.
@@ -291,11 +388,15 @@ func (ws *Workspaces) AddVault(name, root string) LocalWorkspace {
 	return entry
 }
 
-// AddServer remembers a server; the same URL replaces its entry.
+// AddServer remembers a server; the same one replaces its entry, which then
+// has the address given here.
 func (ws *Workspaces) AddServer(name, baseURL string) ServerWorkspace {
 	name = strings.TrimSpace(name)
 	for i := range ws.Servers {
-		if tokenKey(ws.Servers[i].URL) == tokenKey(baseURL) {
+		if remote.ServerKey(ws.Servers[i].URL) == remote.ServerKey(baseURL) {
+			if tokenKey(ws.Servers[i].URL) != tokenKey(baseURL) {
+				ws.Servers[i].URL = strings.TrimRight(baseURL, "/")
+			}
 			if name != "" {
 				ws.rename(&ws.Servers[i].Name, name)
 			}

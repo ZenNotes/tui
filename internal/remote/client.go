@@ -5,32 +5,26 @@ package remote
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 
 	"github.com/ZenNotes/tui/internal/vault"
 )
 
-var schemeRe = regexp.MustCompile(`(?i)^https?://`)
-
-// NormalizeBaseURL turns `localhost:7878` into `http://localhost:7878` and
-// drops any trailing slash.
-func NormalizeBaseURL(value string) string {
-	trimmed := strings.TrimSpace(value)
-	if !schemeRe.MatchString(trimmed) {
-		trimmed = "http://" + trimmed
-	}
-	return strings.TrimRight(trimmed, "/")
-}
+// requestTimeout covers one request, its body included.
+const requestTimeout = 60 * time.Second
 
 // RequestError is a non-2xx answer, with the status attached so a 404
 // (absent file) can be told from a real failure.
@@ -54,15 +48,52 @@ func StatusOf(err error) int {
 // server on the local network needs the Local Network permission, and
 // without it the attempt looks exactly like a server that is down.
 func ConnectionErrorMessage(baseURL string, err error) string {
+	// A client's own error is phrased already.
+	var said *connectionError
+	if errors.As(err, &said) {
+		return said.message
+	}
+	// What the answer of a server that only has http looks like over https.
+	// Trying http here would send the token with it, so that is the user's call.
+	var record tls.RecordHeaderError
+	if errors.Is(err, http.ErrSchemeMismatch) || errors.As(err, &record) {
+		return fmt.Sprintf("Could not connect to the ZenNotes server at %s: it does not speak https there. %s", baseURL, typeHTTPHint)
+	}
 	detail := ""
 	if err != nil && err.Error() != "" {
 		detail = " Could not reach the server: " + err.Error() + "."
 	}
 	hint := ""
+	if strings.HasPrefix(strings.ToLower(baseURL), "https://") && nothingListens(err) {
+		hint = " " + typeHTTPHint
+	}
 	if runtime.GOOS == "darwin" {
-		hint = " If the server is on your local network, check that ZenNotes is allowed under System Settings → Privacy & Security → Local Network."
+		hint += " If the server is on your local network, check that ZenNotes is allowed under System Settings → Privacy & Security → Local Network."
 	}
 	return fmt.Sprintf("Could not connect to the ZenNotes server at %s. Make sure the server is running and the URL is correct.%s%s", baseURL, detail, hint)
+}
+
+// nothingListens is true when the port was closed or never answered, unlike a
+// certificate that does not check out, where http would be the wrong advice.
+func nothingListens(err error) bool {
+	const windowsRefused = syscall.Errno(10061) // WSAECONNREFUSED
+	var timeout net.Error
+	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, windowsRefused) || (errors.As(err, &timeout) && timeout.Timeout())
+}
+
+const typeHTTPHint = "If it only has http, enter the address with http:// in front."
+
+// connectionError is a transport-level failure phrased for the user.
+type connectionError struct {
+	message string
+	cause   error
+}
+
+func (e *connectionError) Error() string { return e.message }
+func (e *connectionError) Unwrap() error { return e.cause }
+
+func newConnectionError(baseURL string, err error) error {
+	return &connectionError{message: ConnectionErrorMessage(baseURL, err), cause: err}
 }
 
 func requestErrorMessage(baseURL, path string, status int, statusText, contentType, text string) string {
@@ -91,6 +122,21 @@ type Client struct {
 	Headers    []Header
 	headersErr error
 	http       *http.Client
+	// OnMoved is told once that a server asked at its http address has answered
+	// at its https one, for whoever keeps the address. Set it before the first
+	// request.
+	OnMoved func(from, to string)
+
+	// inProcess: requests never leave the process, so there is nothing to ask.
+	inProcess bool
+	// asking is held while the server is asked where it lives, mu only to read
+	// or change the two below: Address never waits for the network.
+	asking sync.Mutex
+	mu     sync.Mutex
+	// address is where requests go, empty until the first one; answered is set
+	// once a moved server has answered there.
+	address  string
+	answered bool
 }
 
 // NewClient binds a client to a server and an optional token. It sends the
@@ -103,7 +149,72 @@ func NewClient(baseURL, authToken string) *Client {
 		AuthToken:  authToken,
 		Headers:    headers,
 		headersErr: err,
-		http:       &http.Client{Timeout: 60 * time.Second},
+		http:       &http.Client{Timeout: requestTimeout, CheckRedirect: checkRedirect},
+	}
+}
+
+// Address is where the server answers: BaseURL, or its https address once the
+// server has sent the client there.
+func (c *Client) Address() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.address != "" {
+		return c.address
+	}
+	return c.BaseURL
+}
+
+// resolveAddress is where a request may go with the token and the headers on
+// it. Every request starts here. The first one to an http address asks the
+// server whether it lives at https (SecureServerAddress); a question that got
+// no answer is asked again next time.
+func (c *Client) resolveAddress(ctx context.Context) (string, error) {
+	if c.headersErr != nil {
+		return "", c.headersErr
+	}
+	if c.inProcess {
+		return c.BaseURL, nil
+	}
+	c.asking.Lock()
+	defer c.asking.Unlock()
+	c.mu.Lock()
+	known := c.address
+	c.mu.Unlock()
+	if known != "" {
+		return known, nil
+	}
+	address, err := SecureServerAddress(ctx, c.BaseURL)
+	if err != nil {
+		return "", err
+	}
+	c.mu.Lock()
+	c.address = address
+	c.mu.Unlock()
+	return address, nil
+}
+
+// serverAnswered notes a good answer that came from `from`. The first one at
+// the https address of a server saved under http is what makes that address
+// worth keeping: a hotel's sign-in page can redirect to https too. It also
+// catches a server that began to redirect after it was first asked.
+func (c *Client) serverAnswered(from *url.URL) {
+	if c.inProcess || from == nil || from.Scheme != "https" {
+		return
+	}
+	base, err := url.Parse(c.BaseURL)
+	if err != nil {
+		return
+	}
+	moved := movedToHTTPS(c.BaseURL, base, from.String())
+	if moved == "" {
+		return
+	}
+	c.mu.Lock()
+	first := !c.answered
+	c.address, c.answered = moved, true
+	c.mu.Unlock()
+	if first && c.OnMoved != nil {
+		c.OnMoved(c.BaseURL, moved)
 	}
 }
 
@@ -120,18 +231,29 @@ func (c *Client) requestHeaders(h http.Header) error {
 	return nil
 }
 
-// send performs a prepared request and turns every failure into the error a
+// send performs a request and turns every failure into the error a
 // caller shows: the network, a gateway's sign-in redirect, a non-2xx answer.
 // A returned response is 2xx and the caller closes it.
-func (c *Client) send(req *http.Request, path string) (*http.Response, error) {
+func (c *Client) send(ctx context.Context, method, path, contentType string, body io.Reader) (*http.Response, error) {
+	address, err := c.resolveAddress(ctx)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, method, address+path, body)
+	if err != nil {
+		return nil, err
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
 	if err := c.requestHeaders(req.Header); err != nil {
 		return nil, err
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, errors.New(ConnectionErrorMessage(c.BaseURL, err))
+		return nil, newConnectionError(address, err)
 	}
-	if msg := gatewayRedirectMessage(c.BaseURL, resp.Request.URL); msg != "" {
+	if msg := gatewayRedirectMessage(address, resp.Request.URL); msg != "" {
 		resp.Body.Close()
 		return nil, &RequestError{Status: http.StatusForbidden, Message: msg}
 	}
@@ -140,9 +262,10 @@ func (c *Client) send(req *http.Request, path string) (*http.Response, error) {
 		text, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		return nil, &RequestError{
 			Status:  resp.StatusCode,
-			Message: requestErrorMessage(c.BaseURL, path, resp.StatusCode, http.StatusText(resp.StatusCode), resp.Header.Get("Content-Type"), strings.TrimSpace(string(text))),
+			Message: requestErrorMessage(address, path, resp.StatusCode, http.StatusText(resp.StatusCode), resp.Header.Get("Content-Type"), strings.TrimSpace(string(text))),
 		}
 	}
+	c.serverAnswered(resp.Request.URL)
 	return resp, nil
 }
 
@@ -151,14 +274,17 @@ func (c *Client) send(req *http.Request, path string) (*http.Response, error) {
 // token: the transport is what vouches for the request.
 func NewClientWithTransport(baseURL string, transport http.RoundTripper) *Client {
 	return &Client{
-		BaseURL: NormalizeBaseURL(baseURL),
-		http:    &http.Client{Timeout: 60 * time.Second, Transport: transport},
+		BaseURL:   NormalizeBaseURL(baseURL),
+		inProcess: true,
+		http:      &http.Client{Timeout: requestTimeout, Transport: transport},
 	}
 }
 
 func (c *Client) do(ctx context.Context, method, path string, body any, out any) error {
 	var reader io.Reader
+	contentType := ""
 	if body != nil {
+		contentType = "application/json"
 		// Not HTML-escaped: `<` and `&` would take six bytes each against a server's limit.
 		var data bytes.Buffer
 		encoder := json.NewEncoder(&data)
@@ -168,14 +294,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any)
 		}
 		reader = &data
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+path, reader)
-	if err != nil {
-		return err
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	resp, err := c.send(req, path)
+	resp, err := c.send(ctx, method, path, contentType, reader)
 	if err != nil {
 		return err
 	}
@@ -195,11 +314,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any, out any)
 
 // GetRaw performs a GET and returns the body untouched.
 func (c *Client) GetRaw(ctx context.Context, path string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+path, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := c.send(req, path)
+	resp, err := c.send(ctx, http.MethodGet, path, "", nil)
 	if err != nil {
 		return nil, err
 	}

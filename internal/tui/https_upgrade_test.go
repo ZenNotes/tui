@@ -1,0 +1,81 @@
+package tui
+
+import (
+	"context"
+	"testing"
+
+	"github.com/ZenNotes/tui/internal/backend"
+	"github.com/ZenNotes/tui/internal/config"
+	"github.com/ZenNotes/tui/internal/gatewaytest"
+)
+
+func remoteTarget(url string) backend.Target {
+	return backend.Target{Kind: backend.KindRemote, BaseURL: url, AuthToken: gatewaytest.Token}
+}
+
+func TestSwitchingToARedirectingServerLandsOnHTTPS(t *testing.T) {
+	g := gatewaytest.Start(t)
+	a := newSessionParityApp(t, newSessionParityVault(t, "Alpha.md"))
+	t.Setenv("ZENNOTES_REMOTE_TOKEN", gatewaytest.Token)
+	a.connectServerFlow("http://notes.example.com")
+	if a.opts.Target.BaseURL != "https://notes.example.com" {
+		t.Fatalf("target %q, message %s", a.opts.Target.BaseURL, a.message)
+	}
+	if ws := config.LoadWorkspaces(); len(ws.Servers) != 1 || ws.Servers[0].URL != "https://notes.example.com" || ws.Default != ws.Servers[0].Name {
+		t.Errorf("saved %+v", ws)
+	}
+	if _, err := a.backend.ListNotes(context.Background()); err != nil {
+		t.Error(err)
+	}
+	if leaked := gatewaytest.Leaked(g.Take()); leaked != nil {
+		t.Errorf("sent over http: %q", leaked)
+	}
+	for _, same := range []string{"http://notes.example.com", "https://notes.example.com/"} {
+		if !a.sameTarget(remoteTarget(same)) {
+			t.Errorf("%s is the open server", same)
+		}
+	}
+	// Open over http, its https address is somewhere to go.
+	a.opts.Target = remoteTarget("http://plain.example.com")
+	a.backend, _ = backend.New(a.opts.Target, backend.Options{})
+	if a.sameTarget(remoteTarget("https://plain.example.com")) {
+		t.Error("switching from http to https must not say it is open already")
+	}
+}
+
+func TestSchemelessAddressInTheConnectFlow(t *testing.T) {
+	g := gatewaytest.Start(t)
+	a := newSessionParityApp(t, newSessionParityVault(t, "Alpha.md"))
+	t.Setenv("ZENNOTES_REMOTE_TOKEN", gatewaytest.Token)
+	a.connectServerFlow("notes.example.com")
+	if a.opts.Target.BaseURL != "https://notes.example.com" {
+		t.Fatalf("target %q, message %s", a.opts.Target.BaseURL, a.message)
+	}
+	for _, seen := range g.Take() {
+		if seen[:5] == "http " {
+			t.Errorf("reached http: %s", seen)
+		}
+	}
+}
+
+func TestVersionReportSendsNoTokenOverHTTP(t *testing.T) {
+	g := gatewaytest.Start(t)
+	if got := connectedServerVersion(context.Background(), "http://notes.example.com", gatewaytest.Token); got != "9.9.9" {
+		t.Errorf("version %q", got)
+	}
+	if leaked := gatewaytest.Leaked(g.Take()); leaked != nil {
+		t.Errorf("sent over http: %q", leaked)
+	}
+}
+
+func TestOpenTabsFollowAServerToHTTPS(t *testing.T) {
+	a, _ := newRemoteRefreshApp(t)
+	a.opts.Target.BaseURL = "http://notes.example.com"
+	a.saveSession()
+	b := newSessionParityApp(t, a.backend.Root())
+	b.opts.Target = remoteTarget("https://notes.example.com")
+	b.restoreSession()
+	if tab := b.activeTab(); tab == nil || tab.path != "Alpha.md" {
+		t.Errorf("the open note was not restored: %+v", tab)
+	}
+}

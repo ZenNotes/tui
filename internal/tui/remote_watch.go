@@ -34,7 +34,7 @@ func (a *App) startRemoteWatch() {
 	epoch, target := a.epoch, a.opts.Target
 	a.remoteState = "connecting"
 	a.queue(func() tea.Msg {
-		events, err := remote.NewClient(target.BaseURL, target.AuthToken).WatchChanges(ctx)
+		events, err := backend.NewClient(target.BaseURL, target.AuthToken).WatchChanges(ctx)
 		return remoteWatchConnectedMsg{epoch, events, err}
 	})
 }

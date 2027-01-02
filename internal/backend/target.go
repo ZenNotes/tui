@@ -103,9 +103,19 @@ func (t Target) Label() string {
 }
 
 // SameServer says two targets are the same server, whichever vault it serves.
+// One that moved from its http address to its https one is still the same.
 func SameServer(a, b Target) bool {
 	return a.Kind == KindRemote && b.Kind == KindRemote &&
-		strings.EqualFold(remote.NormalizeBaseURL(a.BaseURL), remote.NormalizeBaseURL(b.BaseURL))
+		remote.ServerKey(a.BaseURL) == remote.ServerKey(b.BaseURL)
+}
+
+// NewClient is a client for a server that keeps the server's https address
+// once it has moved there from its http one (config.MoveServer).
+func NewClient(baseURL, authToken string) *remote.Client {
+	client := remote.NewClient(baseURL, authToken)
+	// Not worth failing an answered request over: the next run asks again.
+	client.OnMoved = func(from, to string) { _ = config.MoveServer(from, to) }
+	return client
 }
 
 // Served is the target with the vault its server is serving right now filled
@@ -114,7 +124,7 @@ func Served(ctx context.Context, t Target) (Target, error) {
 	if t.Kind != KindRemote {
 		return t, nil
 	}
-	info, err := remote.NewClient(t.BaseURL, t.AuthToken).GetCurrentVault(ctx)
+	info, err := NewClient(t.BaseURL, t.AuthToken).GetCurrentVault(ctx)
 	if err != nil {
 		return t, err
 	}
@@ -149,7 +159,8 @@ func TargetForWorkspace(ws config.Workspaces, name, flagToken string) (Target, b
 		return Target{Kind: KindLocal, Root: v.Root}, true
 	}
 	if s := ws.FindServer(name); s != nil {
-		return Target{Kind: KindRemote, Name: s.Name, BaseURL: s.URL, AuthToken: ResolveAuthTokenFor(s.URL, flagToken, "")}, true
+		address := s.AddressFor(name)
+		return Target{Kind: KindRemote, Name: s.Name, BaseURL: address, AuthToken: ResolveAuthTokenFor(address, flagToken, "")}, true
 	}
 	return Target{}, false
 }
@@ -193,7 +204,8 @@ func resolveServerTarget(selector, flagToken, source string) (Target, error) {
 		ws = config.LoadWorkspaces()
 	}
 	if saved := ws.FindServer(trimmed); saved != nil {
-		return Target{Kind: KindRemote, Name: saved.Name, BaseURL: saved.URL, AuthToken: ResolveAuthTokenFor(saved.URL, flagToken, "")}, nil
+		address := saved.AddressFor(trimmed)
+		return Target{Kind: KindRemote, Name: saved.Name, BaseURL: address, AuthToken: ResolveAuthTokenFor(address, flagToken, "")}, nil
 	}
 	profiles := config.RemoteProfiles()
 	if profile := findProfile(profiles, trimmed); profile != nil {
@@ -359,7 +371,12 @@ func RememberTarget(t Target) error {
 		entry := ws.AddVault("", t.Root)
 		ws.Default = entry.Name
 	case KindRemote:
-		entry := ws.AddServer(t.Name, t.BaseURL)
+		address := t.BaseURL
+		if saved := ws.FindServer(address); saved != nil && remote.HTTPSAddressFor(address) != "" && remote.HTTPSAddressFor(saved.URL) == "" {
+			// Saved at https already; only `zn connect http://...` takes it back.
+			address = saved.URL
+		}
+		entry := ws.AddServer(t.Name, address)
 		ws.Default = entry.Name
 		if t.AuthToken != "" && config.LoadToken(t.BaseURL) == "" {
 			_ = config.SaveToken(t.BaseURL, t.AuthToken)

@@ -25,7 +25,14 @@ func (c *Client) WatchChanges(ctx context.Context) (<-chan ChangeEvent, error) {
 	}
 	dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	conn, _, err := websocket.Dial(dialCtx, c.BaseURL+"/api/watch", &websocket.DialOptions{HTTPHeader: headers})
+	address, err := c.resolveAddress(dialCtx)
+	if err != nil {
+		return nil, err
+	}
+	conn, _, err := websocket.Dial(dialCtx, address+"/api/watch", &websocket.DialOptions{
+		HTTPHeader: headers,
+		HTTPClient: &http.Client{CheckRedirect: checkRedirect},
+	})
 	if err != nil {
 		return nil, err
 	}

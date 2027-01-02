@@ -23,7 +23,7 @@ type Remote struct {
 }
 
 func newRemote(target Target) *Remote {
-	return &Remote{client: remote.NewClient(target.BaseURL, target.AuthToken), target: target}
+	return &Remote{client: NewClient(target.BaseURL, target.AuthToken), target: target}
 }
 
 // NewRemoteWithClient is a backend on an existing client, for a server that
@@ -59,9 +59,9 @@ func (r *Remote) LinkedSystemFolders(ctx context.Context) ([]string, error) {
 func (r *Remote) Kind() Kind { return KindRemote }
 func (r *Remote) Label() string {
 	if r.target.Name != "" {
-		return fmt.Sprintf("%s (%s)", r.target.Name, r.client.BaseURL)
+		return fmt.Sprintf("%s (%s)", r.target.Name, r.client.Address())
 	}
-	return r.client.BaseURL
+	return r.client.Address()
 }
 func (r *Remote) Root() string { return "" }
 
@@ -78,7 +78,7 @@ func (r *Remote) Describe(ctx context.Context) (Description, error) {
 	}
 	d := Description{
 		Kind:                 KindRemote,
-		BaseURL:              r.client.BaseURL,
+		BaseURL:              r.client.Address(),
 		Name:                 r.target.Name,
 		PrimaryNotesLocation: vault.PrimaryNotesInbox,
 		AuthConfigured:       r.client.AuthToken != "",

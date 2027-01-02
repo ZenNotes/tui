@@ -239,11 +239,13 @@ func (a *App) switchTarget(target backend.Target) {
 			a.connectServerFlow(target.BaseURL)
 			return
 		}
-		if _, err := remote.NewClient(target.BaseURL, target.AuthToken).GetCurrentVault(a.ctx); err != nil {
+		client := backend.NewClient(target.BaseURL, target.AuthToken)
+		if _, err := client.GetCurrentVault(a.ctx); err != nil {
 			switch remote.StatusOf(err) {
 			case 401, 403:
-				a.notifyError(target.BaseURL + " rejected the stored token; :server " + target.BaseURL + " asks for a new one")
-				_ = config.DeleteToken(target.BaseURL)
+				address := client.Address()
+				a.notifyError(address + " rejected the stored token; :server " + address + " asks for a new one")
+				_ = config.DeleteToken(address)
 			case 0:
 				a.notifyError(remote.ConnectionErrorMessage(target.BaseURL, err))
 			default:
@@ -251,6 +253,7 @@ func (a *App) switchTarget(target backend.Target) {
 			}
 			return
 		}
+		target.BaseURL = client.Address()
 	}
 	b, err := backend.New(target, backend.Options{SyncTitleHeading: a.prefs.SyncTitleHeadingOnRename})
 	if err != nil {
@@ -314,13 +317,25 @@ func (a *App) switchTarget(target backend.Target) {
 	a.notify("Switched to " + b.Label())
 }
 
+// serverAddress is where the open server answers, which can be the https twin
+// of the address the session began with.
+func (a *App) serverAddress() string {
+	if r, ok := a.backend.(*backend.Remote); ok {
+		return r.Client().Address()
+	}
+	return a.opts.Target.BaseURL
+}
+
 func (a *App) sameTarget(t backend.Target) bool {
 	cur := a.opts.Target
 	if t.Kind != cur.Kind {
 		return false
 	}
 	if t.Kind == backend.KindRemote {
-		return strings.EqualFold(strings.TrimRight(t.BaseURL, "/"), strings.TrimRight(cur.BaseURL, "/"))
+		// Going from a server's http address to its https one is a switch, unless
+		// this session is there already.
+		upgrade := remote.HTTPSAddressFor(t.BaseURL) == "" && remote.HTTPSAddressFor(a.serverAddress()) != ""
+		return backend.SameServer(t, cur) && !upgrade
 	}
 	return filepath.Clean(t.Root) == filepath.Clean(cur.Root)
 }
@@ -351,7 +366,7 @@ func (a *App) openVaultSwitcher() {
 		items = append(items, paletteItem{label: v.Name, detail: v.Root, hint: current(t), id: "local:" + v.Root, data: t})
 	}
 	for _, s := range ws.Servers {
-		seenURL[strings.ToLower(s.URL)] = true
+		seenURL[remote.ServerKey(s.URL)] = true
 		t := backend.Target{Kind: backend.KindRemote, Name: s.Name, BaseURL: s.URL, AuthToken: backend.ResolveAuthTokenFor(s.URL, "", "")}
 		items = append(items, paletteItem{label: s.Name, detail: s.URL, hint: current(t), id: "server:" + s.URL, data: t})
 	}
@@ -363,7 +378,7 @@ func (a *App) openVaultSwitcher() {
 		items = append(items, paletteItem{label: v.Name, detail: v.Root, hint: current(t), id: "local:" + v.Root, data: t})
 	}
 	for _, p := range config.RemoteProfiles() {
-		if seenURL[strings.ToLower(p.BaseURL)] {
+		if seenURL[remote.ServerKey(p.BaseURL)] {
 			continue
 		}
 		t := backend.Target{Kind: backend.KindRemote, Name: p.Name, BaseURL: p.BaseURL, AuthToken: backend.ResolveAuthTokenForSource(p.BaseURL, "", p.AuthToken, a.opts.WorkspaceSource)}
@@ -404,11 +419,11 @@ func (a *App) openServerPicker() {
 		ws = config.LoadWorkspaces()
 	}
 	for _, s := range ws.Servers {
-		seenURL[strings.ToLower(s.URL)] = true
+		seenURL[remote.ServerKey(s.URL)] = true
 		items = append(items, paletteItem{label: s.Name, detail: s.URL, hint: "server", data: backend.Target{Kind: backend.KindRemote, Name: s.Name, BaseURL: s.URL, AuthToken: backend.ResolveAuthTokenFor(s.URL, "", "")}})
 	}
 	for _, p := range config.RemoteProfiles() {
-		if seenURL[strings.ToLower(p.BaseURL)] {
+		if seenURL[remote.ServerKey(p.BaseURL)] {
 			continue
 		}
 		items = append(items, paletteItem{label: p.Name, detail: p.BaseURL, hint: "server", data: backend.Target{Kind: backend.KindRemote, Name: p.Name, BaseURL: p.BaseURL, AuthToken: backend.ResolveAuthTokenForSource(p.BaseURL, "", p.AuthToken, a.opts.WorkspaceSource)}})
@@ -454,7 +469,7 @@ func (a *App) connectServerFlow(rawURL string) {
 			a.notifyError("not connecting: " + err.Error())
 			return
 		}
-		client := remote.NewClient(baseURL, token)
+		client := backend.NewClient(baseURL, token)
 		if _, err := client.GetCurrentVault(a.ctx); err != nil {
 			switch remote.StatusOf(err) {
 			case 401, 403:
@@ -466,6 +481,8 @@ func (a *App) connectServerFlow(rawURL string) {
 			}
 			return
 		}
+		asked := baseURL
+		baseURL := client.Address()
 		ws := config.LoadWorkspaces()
 		entry := ws.AddServer("", baseURL)
 		ws.Default = entry.Name
@@ -473,9 +490,11 @@ func (a *App) connectServerFlow(rawURL string) {
 			a.notifyError(err.Error())
 			return
 		}
-		if err := config.SaveToken(baseURL, token); err != nil {
-			a.notifyError(err.Error())
-			return
+		for _, address := range []string{baseURL, asked} { // as in `zn connect`
+			if err := config.SaveToken(address, token); err != nil {
+				a.notifyError(err.Error())
+				return
+			}
 		}
 		a.switchTarget(backend.Target{Kind: backend.KindRemote, Name: entry.Name, BaseURL: baseURL, AuthToken: token})
 	}

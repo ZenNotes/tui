@@ -1048,6 +1048,18 @@ read-only to the CLI; terminal profiles and credentials have their own files.
 `ZENNOTES_CONFIG_DIR` relocates every config file, which is what tests and
 automation use.
 
+### Server addresses
+
+An address without `http://` or `https://` in front gets `http://` on your own
+network (`localhost`, `192.168.1.5:7878`, `nas.local`, a name without a dot)
+and `https://` anywhere else, on any port. Only an explicit `:80` means http.
+Type `http://` yourself for a public server that only has http: `zn` never
+tries http on its own, because the token would go out with that try.
+
+If a server sends `http://` on to `https://`, `zn` finds out with one request
+that carries no token, connects over https, and saves the https address once it
+has answered. The token saved under the old address keeps working.
+
 ### Environment reference
 
 | Variable | Purpose |

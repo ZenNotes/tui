@@ -150,6 +150,10 @@ func versionServerURL(raw string) string {
 }
 
 func connectedServerVersion(ctx context.Context, address, token string) string {
+	address, err := remote.SecureServerAddress(ctx, address)
+	if err != nil {
+		return "unavailable (connection failed or request cancelled)"
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address+"/api/version", nil)
 	if err != nil {
 		return "unavailable (invalid request)"

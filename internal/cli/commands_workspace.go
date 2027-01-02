@@ -57,19 +57,20 @@ func readSecret(prompt string) (string, error) {
 }
 
 // verifyServer talks to a server once so a bad URL or token fails here,
-// with a plain message, rather than in the first real command.
-func verifyServer(ctx context.Context, baseURL, token string) error {
-	client := remote.NewClient(baseURL, token)
+// with a plain message, rather than in the first real command. It returns the
+// address that answered: https for a server that sends http on to it.
+func verifyServer(ctx context.Context, baseURL, token string) (string, error) {
+	client := backend.NewClient(baseURL, token)
 	if _, err := client.GetCurrentVault(ctx); err != nil {
 		switch remote.StatusOf(err) {
 		case 401, 403:
-			return fmt.Errorf("%s rejected the token. It must match ZENNOTES_AUTH_TOKEN on the server.", baseURL)
+			return "", fmt.Errorf("%s rejected the token. It must match ZENNOTES_AUTH_TOKEN on the server.", client.Address())
 		case 0:
-			return errors.New(remote.ConnectionErrorMessage(baseURL, err))
+			return "", errors.New(remote.ConnectionErrorMessage(baseURL, err))
 		}
-		return err
+		return "", err
 	}
-	return nil
+	return client.Address(), nil
 }
 
 // cmdConnect saves a server, verifies the token and makes it the default.
@@ -85,7 +86,7 @@ func cmdConnect(ctx context.Context, args Args) error {
 	baseURL := ""
 	name := strings.TrimSpace(args.Str("name"))
 	if saved := ws.FindServer(raw); saved != nil {
-		baseURL = saved.URL
+		baseURL = saved.AddressFor(raw)
 		if name == "" {
 			name = saved.Name
 		}
@@ -106,7 +107,9 @@ func cmdConnect(ctx context.Context, args Args) error {
 	if token == "" {
 		return errors.New("A token is required.")
 	}
-	if err := verifyServer(ctx, baseURL, token); err != nil {
+	asked := baseURL
+	baseURL, err := verifyServer(ctx, asked, token)
+	if err != nil {
 		return err
 	}
 	entry := ws.AddServer(name, baseURL)
@@ -119,6 +122,12 @@ func cmdConnect(ctx context.Context, args Args) error {
 	}
 	if err := config.SaveToken(baseURL, token); err != nil {
 		return err
+	}
+	if asked != baseURL {
+		// A desktop app still set to the http address looks for it there.
+		if err := config.SaveToken(asked, token); err != nil {
+			return err
+		}
 	}
 	if args.Bool("json") {
 		emitJSON(map[string]any{"ok": true, "name": entry.Name, "url": baseURL, "default": makeDefault})
@@ -372,13 +381,14 @@ func cmdVaultRemove(args Args) error {
 // restores its token if saving the workspace list fails afterwards.
 func forgetSavedWorkspace(ws config.Workspaces, name, baseURL string) error {
 	token := ""
-	if baseURL != "" {
+	ws.Remove(name)
+	// Another entry for the same server still needs the token.
+	if baseURL != "" && ws.FindServer(baseURL) == nil {
 		token = config.LoadToken(baseURL)
 		if err := config.DeleteToken(baseURL); err != nil {
 			return fmt.Errorf("could not remove the saved token: %w", err)
 		}
 	}
-	ws.Remove(name)
 	if err := config.SaveWorkspaces(ws); err != nil {
 		if token != "" {
 			if restoreErr := config.SaveToken(baseURL, token); restoreErr != nil {
