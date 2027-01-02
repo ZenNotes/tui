@@ -15,8 +15,6 @@ var (
 	pageLinkRe   = regexp.MustCompile(`\[\[[^\]\n]+\]\]`)
 	onlyLinksRe  = regexp.MustCompile(`^[,\[\]` + vault.JSSpace + `]*$`)
 	linkListRe   = regexp.MustCompile(`^\[([` + vault.JSSpace + `]*\[\[.*\]\][` + vault.JSSpace + `]*)\]$`)
-	// What YAML reads as a comment, and a list would lose.
-	commentRe = regexp.MustCompile(`[` + vault.JSSpace + `]#`)
 )
 
 // pageProperty is a cell as its property on the record's page. Frontmatter wants
@@ -31,12 +29,11 @@ var (
 // (ZenNotes/zennotes#1219)
 func pageProperty(name, cell string) string {
 	value := vault.TrimJS(cell)
-	key := strings.ToLower(vault.TrimJS(name))
-	isAlias := key == "aliases" || key == "alias"
-	typedList := (isAlias || key == "tags") && typedListRe.MatchString(value)
-	quotedNames := isAlias && strings.Contains(value, ",") && !commentRe.MatchString(value) && vault.YAMLValue(cell) != cell
-	if typedList || quotedNames {
-		return vault.YAMLInlineList(vault.YAMLListItems(value))
+	switch strings.ToLower(vault.TrimJS(name)) {
+	case "aliases", "alias", "tags":
+		if typedListRe.MatchString(value) || strings.Contains(value, ",") && vault.YAMLValue(cell) != cell {
+			return vault.YAMLInlineList(vault.YAMLListItems(value))
+		}
 	}
 	links := quotedLinkRe.ReplaceAllString(value, "$1$2")
 	if links != value && onlyLinksRe.MatchString(pageLinkRe.ReplaceAllString(links, "")) {

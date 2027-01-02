@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Lists written on one line of a note's frontmatter. Mirrors yamlListItems and
@@ -12,10 +13,12 @@ import (
 // ZenNotes/zennotes, held to them by database/testdata/aliases.cases.json.
 
 var (
-	yamlDoubleRe      = regexp.MustCompile(`^("(?:[^"\\]|\\.)*")[` + jsSpace + `]*(?:#.*)?$`)
-	yamlSingleRe      = regexp.MustCompile(`^'((?:[^']|'')*)'[` + jsSpace + `]*(?:#.*)?$`)
-	yamlCommentRe     = regexp.MustCompile(`[` + jsSpace + `]+#.*$`)
-	yamlListCommentRe = regexp.MustCompile(`^(\[.*\])[` + jsSpace + `]+#.*$`)
+	yamlDoubleRe  = regexp.MustCompile(`^("(?:[^"\\]|\\.)*")[` + jsSpace + `]*(?:#.*)?$`)
+	yamlSingleRe  = regexp.MustCompile(`^'((?:[^']|'')*)'[` + jsSpace + `]*(?:#.*)?$`)
+	yamlCommentRe = regexp.MustCompile(`[` + jsSpace + `]+#.*$`)
+	yamlQuotedRe  = regexp.MustCompile(`^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')$`)
+	yamlListEndRe = regexp.MustCompile(`^(?:[` + jsSpace + `]+#.*)?$`)
+	yamlFoldRe    = regexp.MustCompile(`[` + jsSpace + `]*\n[` + jsSpace + `]*`)
 )
 
 // JSSpace is what JavaScript's \s matches, for a character class.
@@ -24,11 +27,11 @@ const JSSpace = jsSpace
 // TrimJS is JavaScript's trim().
 func TrimJS(s string) string { return trimJS(s) }
 
-func trimJS(s string) string {
-	return strings.TrimFunc(s, func(r rune) bool {
-		return r >= '\t' && r <= '\r' || r == '\ufeff' || unicode.Is(unicode.Z, r)
-	})
+func isJSSpace(r rune) bool {
+	return r >= '\t' && r <= '\r' || r == '\ufeff' || unicode.Is(unicode.Z, r)
 }
+
+func trimJS(s string) string { return strings.TrimFunc(s, isJSSpace) }
 
 // yamlScalarText is a YAML scalar's text. A double-quoted one is JSON-compatible
 // the way YAMLValue writes it, a single-quoted one doubles its quotes, and only
@@ -52,40 +55,77 @@ func yamlScalarText(raw string) string {
 	return text
 }
 
-// YAMLListItems is the comma-separated items of an inline list (or of a bare
-// `a, b`), as text. A comma inside a quoted item belongs to the item.
-func YAMLListItems(value string) []string {
-	inner := yamlListCommentRe.ReplaceAllString(trimJS(value), "$1")
-	if len(inner) >= 2 && inner[0] == '[' && inner[len(inner)-1] == ']' {
-		inner = inner[1 : len(inner)-1]
-	}
-	items := []string{}
-	add := func(raw string) {
-		if text := yamlScalarText(raw); text != "" {
+// scanList reads `[a, "b, c"]` or a bare `a, "b, c"` item by item. closed says whether an
+// opening bracket was closed, with nothing but a comment behind it. In a note
+// (comments) a ` # comment` runs to the end of its line, but brackets on one line
+// keep it: closed behind it, it is part of a name.
+func scanList(value string, comments bool) (items []string, closed bool) {
+	text := trimJS(value)
+	bracketed := strings.HasPrefix(text, "[")
+	skipComments := comments && (!bracketed || strings.Contains(text, "\n"))
+	items = []string{}
+	item := []byte{}
+	add := func() {
+		text := yamlFoldRe.ReplaceAllString(trimJS(string(item)), " ")
+		if yamlQuotedRe.MatchString(text) {
+			text = yamlScalarText(text)
+		}
+		if text != "" {
 			items = append(items, text)
 		}
+		item = item[:0]
 	}
 	// Every character that matters here is one byte, so the rest passes through.
-	start := 0
+	i := 0
 	var quote byte
-	for i := 0; i < len(inner); i++ {
-		ch := inner[i]
+	closed = !bracketed
+	if bracketed {
+		i = 1
+	}
+scan:
+	for ; i < len(text); i++ {
+		ch := text[i]
 		switch {
 		case quote != 0:
-			// An escaped quote, `\"` or `''`, does not end the text.
-			if (ch == '\\' && quote == '"') || (ch == '\'' && quote == '\'' && i+1 < len(inner) && inner[i+1] == '\'') {
+			// An escaped quote stays with its item: `\"`, or `''` in single quotes.
+			if i+1 < len(text) && (quote == '"' && ch == '\\' || quote == '\'' && ch == '\'' && text[i+1] == '\'') {
+				item = append(item, ch)
 				i++
+				ch = text[i]
 			} else if ch == quote {
 				quote = 0
 			}
-		case (ch == '"' || ch == '\'') && trimJS(inner[start:i]) == "":
+		case (ch == '"' || ch == '\'') && trimJS(string(item)) == "":
 			quote = ch
 		case ch == ',':
-			add(inner[start:i])
-			start = i + 1
+			add()
+			continue
+		case bracketed && ch == ']' && yamlListEndRe.MatchString(text[i+1:]):
+			closed = true
+			break scan
+		case skipComments && ch == '#' && endsInSpace(text[:i]):
+			end := strings.IndexByte(text[i:], '\n')
+			if end < 0 {
+				break scan
+			}
+			i += end
+			ch = '\n'
 		}
+		item = append(item, ch)
 	}
-	add(inner[start:])
+	add()
+	return items, closed
+}
+
+func endsInSpace(s string) bool {
+	last, _ := utf8.DecodeLastRuneInString(s)
+	return isJSSpace(last)
+}
+
+// YAMLListItems is the items of a list someone typed as text, `[a, b]` or a bare
+// `a, b`. A comma inside a quoted item belongs to the item, and a ` #` is just text.
+func YAMLListItems(value string) []string {
+	items, _ := scanList(value, false)
 	return items
 }
 
