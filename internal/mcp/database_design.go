@@ -738,7 +738,7 @@ func (d *designer) filterRule(e designEntry) (database.FilterRule, error) {
 	case "note", "noteMulti":
 		as.Type = "text"
 	}
-	value, _, err := cellFor(as, raw)
+	value, _, err := cellFor(as, raw, "")
 	if err != nil {
 		return none, err
 	}

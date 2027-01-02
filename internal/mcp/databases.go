@@ -197,7 +197,10 @@ var (
 // path, either with the text to show after a bar (`Target|text`, which a Markdown
 // table writes as `Target\|text`). What a link cannot hold would break the cell it
 // is written into; the error names the value as the client wrote it (shownAs).
-func noteLinkText(f database.Field, raw, shownAs string) (string, error) {
+// Reads answer with targets alone, so a target without a bar takes the text its
+// link shows in held, the cell's links that no value has taken yet; `Target|`
+// takes that text off.
+func noteLinkText(f database.Field, raw, shownAs string, held *[]database.NoteLink) (string, error) {
 	text := strings.TrimSpace(raw)
 	if m := wrappedLink.FindStringSubmatch(text); m != nil {
 		text = strings.TrimSpace(m[1])
@@ -209,6 +212,15 @@ func noteLinkText(f database.Field, raw, shownAs string) (string, error) {
 	link := database.NoteLink{Target: strings.TrimSpace(target), Label: strings.TrimSpace(label)}
 	if strings.ContainsAny(text, "[]\r\n") || (link.Target == "" && labeled) {
 		return "", fmt.Errorf("%s takes note titles or paths, not %q.", f.Name, shownAs)
+	}
+	for i, l := range *held {
+		if l.Target == link.Target {
+			if !labeled {
+				link.Label = l.Label
+			}
+			*held = slices.Delete(*held, i, i+1)
+			break
+		}
 	}
 	return link.Text(), nil
 }
@@ -237,8 +249,9 @@ func textOf(v any) string {
 }
 
 // cellFor turns a client's value into the cell the app would store for it, with
-// the select options it needs that the field does not have yet.
-func cellFor(f database.Field, v any) (string, []string, error) {
+// the select options it needs that the field does not have yet. current is the cell
+// it replaces.
+func cellFor(f database.Field, v any, current string) (string, []string, error) {
 	if _, isObject := v.(map[string]any); isObject {
 		return "", nil, fmt.Errorf("%s takes one value, not an object.", f.Name)
 	}
@@ -337,13 +350,15 @@ func cellFor(f database.Field, v any) (string, []string, error) {
 		case !isList && v != nil:
 			raw = textOf(v)
 		}
-		link, err := noteLinkText(f, raw, raw)
+		held := database.NoteCellLinks(current)
+		link, err := noteLinkText(f, raw, raw, &held)
 		if err != nil || link == "" {
 			return "", nil, err
 		}
 		return database.JoinNoteLinks([]string{link}), nil, nil
 	case "noteMulti":
 		var links []string
+		held := database.NoteCellLinks(current)
 		switch {
 		case v == nil:
 		case isList:
@@ -352,7 +367,7 @@ func cellFor(f database.Field, v any) (string, []string, error) {
 				if err != nil {
 					return "", nil, err
 				}
-				link, err := noteLinkText(f, text, text)
+				link, err := noteLinkText(f, text, text, &held)
 				if err != nil {
 					return "", nil, err
 				}
@@ -361,7 +376,11 @@ func cellFor(f database.Field, v any) (string, []string, error) {
 		default:
 			text := textOf(v)
 			if !strings.Contains(text, "[[") {
-				link, err := noteLinkText(f, text, text)
+				// `A|a, B|b` is two links, which only a list can say.
+				if strings.Count(text, "|") > 1 {
+					return "", nil, fmt.Errorf("%s takes note titles or paths, not %q.", f.Name, text)
+				}
+				link, err := noteLinkText(f, text, text, &held)
 				if err != nil {
 					return "", nil, err
 				}
@@ -373,7 +392,7 @@ func cellFor(f database.Field, v any) (string, []string, error) {
 				return "", nil, fmt.Errorf("%s takes note titles or paths, not %q.", f.Name, text)
 			}
 			for _, m := range anyLink.FindAllStringSubmatch(text, -1) {
-				link, err := noteLinkText(f, m[1], text)
+				link, err := noteLinkText(f, m[1], text, &held)
 				if err != nil {
 					return "", nil, err
 				}
@@ -454,7 +473,8 @@ func findField(doc *database.Doc, key string) (database.Field, error) {
 
 // prepareValues checks every value before any is written, so a bad one changes
 // nothing. Keys are taken in sorted order, so the first error is always the same.
-func prepareValues(doc *database.Doc, values map[string]any) ([]pendingCell, error) {
+// current holds the record's cells, nil for a new one.
+func prepareValues(doc *database.Doc, current map[string]string, values map[string]any) ([]pendingCell, error) {
 	keys := make([]string, 0, len(values))
 	for k := range values {
 		keys = append(keys, k)
@@ -466,7 +486,7 @@ func prepareValues(doc *database.Doc, values map[string]any) ([]pendingCell, err
 		if err != nil {
 			return nil, err
 		}
-		cell, options, err := cellFor(field, values[key])
+		cell, options, err := cellFor(field, values[key], current[field.ID])
 		if err != nil {
 			return nil, err
 		}
@@ -867,7 +887,7 @@ func databaseTools() []toolDef {
 				if err != nil {
 					return nil, err
 				}
-				cells, err := prepareValues(doc, values)
+				cells, err := prepareValues(doc, nil, values)
 				if err != nil {
 					return nil, err
 				}
@@ -906,7 +926,7 @@ func databaseTools() []toolDef {
 		},
 		{
 			name:        "update_record",
-			description: "Change values of a database record by its id. `values` maps field names to values, by the same rules as create_record; `null` empties a field. Fields left out keep their values. The record's page, if it has one, gets the new values as its properties. Returns the record.",
+			description: "Change values of a database record by its id. `values` maps field names to values, by the same rules as create_record; `null` empties a field. Fields left out keep their values. Note links are read as titles alone: one you write back keeps the text it shows, and `Title|` removes that text. The record's page, if it has one, gets the new values as its properties. Returns the record.",
 			schema: `{"type":"object","properties":{` + databaseArg + `,
 "id":{"type":"string","description":"The record's id, from list_records."},
 "values":{"type":"object","description":"Field names (or ids) to new values."}},"required":["database","id","values"]}`,
@@ -935,7 +955,7 @@ func databaseTools() []toolDef {
 				if err != nil {
 					return nil, err
 				}
-				cells, err := prepareValues(doc, values)
+				cells, err := prepareValues(doc, row.Cells, values)
 				if err != nil {
 					return nil, err
 				}

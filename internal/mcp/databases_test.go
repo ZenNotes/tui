@@ -17,6 +17,7 @@ func TestCellForStoresWhatTheGridStores(t *testing.T) {
 	field := func(typ string) database.Field { return database.Field{ID: "f", Name: "F", Type: typ} }
 	for _, tc := range []struct {
 		typ     string
+		current string
 		in      any
 		cell    string
 		options []string
@@ -61,11 +62,19 @@ func TestCellForStoresWhatTheGridStores(t *testing.T) {
 		{typ: "noteMulti", in: []any{"A", "[[B]]", " "}, cell: "[[A]] [[B]]"},
 		{typ: "noteMulti", in: "[[A|x]] [[B]]", cell: "[[A|x]] [[B]]"},
 		{typ: "noteMulti", in: []any{"A|x", "[[B|y|z]]"}, cell: "[[A|x]] [[B|y|z]]"},
+		{typ: "noteMulti", in: "A|x, B|y", err: `F takes note titles or paths, not "A|x, B|y".`},
+		// What a read answered, written back, keeps the text each link shows.
+		{typ: "note", current: "[[A|x]]", in: "A", cell: "[[A|x]]"},
+		{typ: "note", current: "[[A|x]]", in: "B", cell: "[[B]]"},
+		{typ: "note", current: "[[A|x]]", in: "A|", cell: "[[A]]"},
+		{typ: "noteMulti", current: "[[A|x]] [[A|y]] [[B]]", in: []any{"A", "A", "B", "C"}, cell: "[[A|x]] [[A|y]] [[B]] [[C]]"},
+		{typ: "noteMulti", current: "[[A|x]] [[B]]", in: "[[B]] [[A]]", cell: "[[B]] [[A|x]]"},
+		{typ: "noteMulti", current: "[[A|x]]", in: []any{"A|z"}, cell: "[[A|z]]"},
 		{typ: "noteMulti", in: "a]b", err: `F takes note titles or paths, not "a]b".`},
 		{typ: "date", in: []any{"2024-01-01"}, err: "F takes one value, not a list."},
 		{typ: "multiSelect", in: map[string]any{}, err: "F takes one value, not an object."},
 	} {
-		cell, options, err := cellFor(field(tc.typ), tc.in)
+		cell, options, err := cellFor(field(tc.typ), tc.in, tc.current)
 		in, _ := json.Marshal(tc.in)
 		if tc.err != "" {
 			if err == nil || err.Error() != tc.err {
