@@ -18,7 +18,12 @@ var (
 	yamlListCommentRe = regexp.MustCompile(`^(\[.*\])[` + jsSpace + `]+#.*$`)
 )
 
-// trimJS is JavaScript's trim().
+// JSSpace is what JavaScript's \s matches, for a character class.
+const JSSpace = jsSpace
+
+// TrimJS is JavaScript's trim().
+func TrimJS(s string) string { return trimJS(s) }
+
 func trimJS(s string) string {
 	return strings.TrimFunc(s, func(r rune) bool {
 		return r >= '\t' && r <= '\r' || r == '\ufeff' || unicode.Is(unicode.Z, r)
