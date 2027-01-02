@@ -3,6 +3,7 @@ package tui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/ZenNotes/tui/internal/config"
@@ -100,6 +101,7 @@ func TestNoteLinksCellPicksAnAlias(t *testing.T) {
 		{"a new link", "[[Aragorn]]", "gardener", "[[Aragorn]] [[Samwise Gamgee|The gardener]]"},
 		{"another name for a link it has", "[[Samwise Gamgee|Sam]] [[Aragorn]]", "gardener", "[[Samwise Gamgee|The gardener]] [[Aragorn]]"},
 		{"a name for a plain link", "[[Samwise Gamgee]] [[Aragorn]]", "gardener", "[[Samwise Gamgee|The gardener]] [[Aragorn]]"},
+		{"the title for a link that shows an alias", "[[Samwise Gamgee|Sam]] [[Aragorn]]", "samwise gamgee", "[[Samwise Gamgee]] [[Aragorn]]"},
 		{"the name it has takes the link out", "[[Samwise Gamgee|Sam]] [[Aragorn]]", "sam", "[[Aragorn]]"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -112,6 +114,12 @@ func TestNoteLinksCellPicksAnAlias(t *testing.T) {
 					t.Fatalf("%q is offered twice", it.id)
 				}
 				seen[it.id] = true
+			}
+			if tc.want == "[[Samwise Gamgee]] [[Aragorn]]" {
+				p.cursor = slices.IndexFunc(p.filtered, func(it pickItem) bool { return it.id == "Samwise Gamgee" })
+				if p.cursor < 0 {
+					t.Fatalf("the title is not offered: %+v", p.filtered)
+				}
 			}
 			p.handleKey(a, tab)
 			if got := database.JoinNoteLinks(p.result()); got != tc.want {
