@@ -982,6 +982,21 @@ func (a *App) maybeWikilinkCompletion(buf *noteBuffer) {
 	a.openWikilinkPicker(buf)
 }
 
+// typesIntoTableRow is true when text inserted at the cursor lands in a table
+// row. A row whose cells are still empty only counts as one with something in
+// it, so a letter stands in for the text.
+func typesIntoTableRow(buf *noteBuffer) bool {
+	cur := buf.ed.Cursor()
+	lines := strings.Split(buf.ed.Text(), "\n")
+	line := []rune(lines[cur.Line])
+	col := min(cur.Col, len(line))
+	if buf.ed.Mode() != vim.ModeInsert {
+		col = min(col+1, len(line))
+	}
+	lines[cur.Line] = string(line[:col]) + "x" + string(line[col:])
+	return tableRows(strings.Join(lines, "\n"))[cur.Line]
+}
+
 // openWikilinkPicker lets the user pick a note to link to at the cursor.
 func (a *App) openWikilinkPicker(buf *noteBuffer) {
 	p := &palette{title: "Link to note", placeholder: "Note title (Enter inserts [[title]])", highlight: true}
@@ -1005,8 +1020,14 @@ func (a *App) openWikilinkPicker(buf *noteBuffer) {
 	p.onSelect = func(a *App, it paletteItem) {
 		link := it.data.(search.Link)
 		text := link.Text()
-		// A bare pipe in a table row would start a new cell.
-		if link.Alias != "" && tableRows(buf.ed.Text())[buf.ed.Cursor().Line] {
+		cur := buf.ed.Cursor()
+		switch {
+		case link.Alias == "":
+		case strings.HasSuffix(string(buf.ed.LineRunes(cur.Line)[:cur.Col]), "![["):
+			// An embed shows the note itself, so it has no text to carry.
+			text = link.Target
+		case typesIntoTableRow(buf):
+			// A bare pipe would start a new cell.
 			text = link.Target + `\|` + link.Alias
 		}
 		insert(a, text)

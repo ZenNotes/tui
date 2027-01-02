@@ -48,6 +48,7 @@ func TestEditorLinksANoteByItsAlias(t *testing.T) {
 	}{
 		{"an exact alias", "\n", "sam", "[[Samwise Gamgee|Sam]]!\n", 0},
 		{"another alias", "\n", "gardener", "[[Samwise Gamgee|The gardener]]!\n", 0},
+		{"an embed shows the note, not a text", "!\n", "sam", "![[Samwise Gamgee]]!\n", 0},
 		{"the title", "\n", "samwise gam", "[[Samwise Gamgee]]!\n", 0},
 		{"a table row", "| a | b |\n| - | - |\n\n", "sam", "| a | b |\n| - | - |\n| [[Samwise Gamgee\\|Sam]]!\n", 2},
 	} {
@@ -174,4 +175,23 @@ func TestALinkReachesTheNoteThatWasPicked(t *testing.T) {
 			t.Fatalf("links = %q", got)
 		}
 	})
+}
+
+// A row of a table that is still empty is a row all the same.
+func TestLinkInAnEmptyTableRowEscapesItsPipe(t *testing.T) {
+	a, buf := newTagTestApp(t, config.Prefs{VimMode: true}, "| a | b |\n| - | - |\n|   |   |\n\ntext\n")
+	writeAliasNote(t, a)
+	for _, tc := range []struct {
+		line, col int
+		want      string
+	}{{2, 1, `| [[Samwise Gamgee\|Sam]]  |   |`}, {4, 0, "t[[Samwise Gamgee|Sam]]ext"}} {
+		buf.ed.SetCursor(vim.Pos{Line: tc.line, Col: tc.col})
+		typeKeys(a, ":link")
+		feed(a, enterKey())
+		typeKeys(a, "sam")
+		feed(a, enterKey())
+		if got := string(buf.ed.LineRunes(tc.line)); got != tc.want {
+			t.Errorf("line %d = %q, want %q", tc.line, got, tc.want)
+		}
+	}
 }
