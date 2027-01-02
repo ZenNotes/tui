@@ -168,3 +168,26 @@ func TestTheMCPHintFixesTheLogin(t *testing.T) {
 		t.Errorf("sent over http: %q", leaked)
 	}
 }
+
+// A 403 is a gateway or the server's host check, never the token.
+func TestARefusedRequestDoesNotBlameTheToken(t *testing.T) {
+	gatewaytest.Start(t)
+	isolatedCLI(t)
+	for host, says := range map[string]string{
+		gatewaytest.GuardedHost:  "ZENNOTES_REMOTE_HEADERS",
+		gatewaytest.UnlistedHost: "ZENNOTES_ALLOWED_HOSTS",
+	} {
+		code, out := runCLI(t, "connect", host, "--token", gatewaytest.Token)
+		if code == 0 || !strings.Contains(out, says) || strings.Contains(out, "token") {
+			t.Errorf("connect %s: exit %d: %s", host, code, out)
+		}
+		b, err := backend.New(backend.Target{Kind: backend.KindRemote, BaseURL: "https://" + host, AuthToken: gatewaytest.Token}, backend.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = b.ListNotes(context.Background())
+		if hint := mcp.DescribeToolError(err, b); !strings.Contains(hint, says) || strings.Contains(hint, "token") {
+			t.Errorf("zn mcp, %s: %s", host, hint)
+		}
+	}
+}

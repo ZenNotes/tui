@@ -217,8 +217,12 @@ func onOff(what string, on bool) string {
 // and the index loads, which restores the new vault's session.
 func (a *App) switchTarget(target backend.Target) {
 	overHTTP := func(address string) bool { return remote.HTTPSAddressFor(address) != "" }
+	// The open server is also somewhere to go with another token, or when it
+	// rejected the one it was opened with.
+	sameToken := target.AuthToken == "" || target.AuthToken == a.opts.Target.AuthToken
+	usable := target.Kind != backend.KindRemote || (sameToken && remote.StatusOf(a.loadErr) != 401)
 	here := func(address string) bool {
-		return a.sameTarget(target) && overHTTP(address) == overHTTP(a.serverAddress())
+		return usable && a.sameTarget(target) && overHTTP(address) == overHTTP(a.serverAddress())
 	}
 	if here(target.BaseURL) {
 		a.notify("Already on " + a.vaultLabel())
@@ -246,10 +250,8 @@ func (a *App) switchTarget(target backend.Target) {
 		client := backend.NewClient(target.BaseURL, target.AuthToken)
 		if _, err := client.GetCurrentVault(a.ctx); err != nil {
 			switch remote.StatusOf(err) {
-			case 401, 403:
-				address := client.Address()
-				a.notifyError(address + " rejected the stored token; :server " + address + " asks for a new one")
-				_ = config.DeleteRejectedToken(address, target.AuthToken)
+			case 401: // not 403: that is a gateway or the server's host check
+				a.connectServerFlow(target.BaseURL) // asks for another token
 			case 0:
 				a.notifyError(remote.ConnectionErrorMessage(target.BaseURL, err))
 			default:
@@ -270,7 +272,9 @@ func (a *App) switchTarget(target backend.Target) {
 		a.notifyError(err.Error())
 		return
 	}
-	a.saveSession()
+	if a.idx != nil { // else nothing was ever open, and that must not replace the saved tabs
+		a.saveSession()
+	}
 	if a.watcher != nil {
 		a.watcher.Close()
 		a.watcher = nil
@@ -297,6 +301,7 @@ func (a *App) switchTarget(target backend.Target) {
 	a.panes = newPaneTree()
 	a.activePane = a.panes.leaves()[0]
 	a.idx = nil
+	a.loadErr = nil
 	a.recent = nil
 	a.jumps = nil
 	a.jumpIdx = -1
@@ -325,6 +330,11 @@ func (a *App) switchTarget(target backend.Target) {
 		a.notifyError("Could not save the workspace list: " + err.Error())
 	}
 	a.notify("Switched to " + b.Label())
+}
+
+// envTokenRejected is for a token no prompt can replace.
+func envTokenRejected(address string) string {
+	return address + " rejected the token in " + backend.RemoteTokenEnv + ", which wins over a saved one; correct or unset it, then start zn again"
 }
 
 // serverAddress is where the open server answers, which can be the https twin
@@ -457,7 +467,8 @@ func (a *App) openServerPicker() {
 }
 
 // connectServerFlow asks for a URL (unless given) and, when no token is
-// known for it, the token, then verifies, saves both and switches.
+// known for it or the server rejects the saved one, the token, then verifies,
+// saves both and switches.
 func (a *App) connectServerFlow(rawURL string) {
 	rawURL = strings.TrimSpace(rawURL)
 	if rawURL == "" {
@@ -474,7 +485,10 @@ func (a *App) connectServerFlow(rawURL string) {
 		baseURL = target.BaseURL
 		token = target.AuthToken
 	}
-	finish := func(a *App, token string) {
+	// rejected is the saved token the server turned away, once it has.
+	rejected := ""
+	var askToken func(title string)
+	finish := func(a *App, token string, saved bool) {
 		if err := config.CredentialsProblem(); err != nil {
 			a.notifyError("not connecting: " + err.Error())
 			return
@@ -482,8 +496,18 @@ func (a *App) connectServerFlow(rawURL string) {
 		client := backend.NewClient(baseURL, token)
 		if _, err := client.GetCurrentVault(a.ctx); err != nil {
 			switch remote.StatusOf(err) {
-			case 401, 403:
-				a.notifyError(baseURL + " rejected the token; it must match the server's ZENNOTES_AUTH_TOKEN")
+			case 401:
+				address := client.Address()
+				switch {
+				case backend.TokenFromEnv(token):
+					a.notifyError(envTokenRejected(address))
+				case saved:
+					rejected = token
+					a.notifyError(address + " rejected the saved token")
+					askToken("New token for " + address)
+				default:
+					a.notifyError(address + " rejected the token; it must match the server's ZENNOTES_AUTH_TOKEN")
+				}
 			case 0:
 				a.notifyError(remote.ConnectionErrorMessage(baseURL, err))
 			default:
@@ -508,19 +532,29 @@ func (a *App) connectServerFlow(rawURL string) {
 				return
 			}
 		}
+		if rejected != "" && rejected != token {
+			// It can be saved under the server's other address too.
+			if err := config.DeleteRejectedToken(baseURL, rejected); err != nil {
+				a.notifyError(err.Error())
+				return
+			}
+		}
 		a.switchTarget(backend.Target{Kind: backend.KindRemote, Name: entry.Name, BaseURL: baseURL, AuthToken: token})
 	}
+	askToken = func(title string) {
+		a.promptSecret(title, "The server's ZENNOTES_AUTH_TOKEN; stored for next time", func(a *App, text string) {
+			if strings.TrimSpace(text) == "" {
+				a.notifyError("A token is required")
+				return
+			}
+			finish(a, strings.TrimSpace(text), false)
+		})
+	}
 	if token != "" {
-		finish(a, token)
+		finish(a, token, true)
 		return
 	}
-	a.promptSecret("Token for "+baseURL, "The server's ZENNOTES_AUTH_TOKEN; stored for next time", func(a *App, text string) {
-		if strings.TrimSpace(text) == "" {
-			a.notifyError("A token is required")
-			return
-		}
-		finish(a, strings.TrimSpace(text))
-	})
+	askToken("Token for " + baseURL)
 }
 
 // addVaultFlow remembers a folder as a vault and switches to it.

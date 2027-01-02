@@ -16,7 +16,6 @@ import (
 	"io"
 	"io/fs"
 	"math"
-	"os"
 	"regexp"
 	"runtime/debug"
 	"sort"
@@ -1249,11 +1248,11 @@ func MaxHTTPRequestBytes(maxNoteBytes int64) int64 {
 	return max(maxNoteBytes, int64(base64.StdEncoding.EncodedLen(maxUploadAssetBytes))) + envelope
 }
 
-// DescribeToolError phrases a failure for the agent. A server that turns
-// the request away is the one failure an agent cannot fix by retrying: the
-// desktop app keeps its token in the OS secret store, where zn cannot read
-// it, so say how to give this process one. b is the backend the call ran
-// against, nil when none resolved.
+// DescribeToolError phrases a failure for the agent. A server that rejects
+// the token is the one failure an agent cannot fix by retrying: the desktop
+// app keeps its token in the OS secret store, where zn cannot read it, so say
+// how to give this process one. b is the backend the call ran against, nil
+// when none resolved.
 func DescribeToolError(err error, b Backend) string {
 	msg := err.Error()
 	if b != nil {
@@ -1262,13 +1261,15 @@ func DescribeToolError(err error, b Backend) string {
 		}
 		b = unwrapBackend(b)
 	}
-	if status := remote.StatusOf(err); status == 401 || status == 403 {
+	// A 403 is not about the token: it comes from a gateway or the server's
+	// host check, and the message says so already.
+	if remote.StatusOf(err) == 401 {
 		serverURL := ""
 		if r, ok := b.(*backend.Remote); ok {
 			serverURL = connectAddress(r)
 			// The environment outranks a saved token, so a stale one there
 			// keeps failing however often `zn connect` runs.
-			if fromEnv := strings.TrimSpace(os.Getenv(backend.RemoteTokenEnv)); fromEnv != "" && r.Client().AuthToken == fromEnv {
+			if backend.TokenFromEnv(r.Client().AuthToken) {
 				return msg + " The rejected token is ZENNOTES_REMOTE_TOKEN from the MCP server's environment, which wins over one saved with `zn connect`: update it there, or remove it and run `zn connect " + serverURL + " --no-default` once in a terminal."
 			}
 		}
