@@ -140,6 +140,7 @@ func SecureServerAddress(ctx context.Context, baseURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	req.URL.User = nil // would go out as an Authorization header
 	client := &http.Client{Timeout: requestTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {

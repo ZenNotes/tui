@@ -276,3 +276,18 @@ func TestWaitingCallersShareAFailedQuestion(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestTheFirstQuestionLeavesOutACredentialInTheAddress(t *testing.T) {
+	g := gatewaytest.Start(t)
+	sent := make(chan string, 4)
+	g.SendTo(func(r *http.Request) string {
+		sent <- r.Header.Get("Authorization")
+		return "https://" + r.Host + r.URL.RequestURI()
+	})
+	if got, err := remote.SecureServerAddress(context.Background(), "http://user:word@notes.example.com"); err != nil || got != "https://user:word@notes.example.com" {
+		t.Errorf("%q %v", got, err)
+	}
+	if len(sent) != 1 || <-sent != "" {
+		t.Error("the question carried a credential over http")
+	}
+}

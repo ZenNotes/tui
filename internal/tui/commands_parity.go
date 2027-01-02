@@ -216,7 +216,11 @@ func onOff(what string, on bool) string {
 // the old vault's key, then every piece of per-vault state starts over
 // and the index loads, which restores the new vault's session.
 func (a *App) switchTarget(target backend.Target) {
-	if a.sameTarget(target) {
+	overHTTP := func(address string) bool { return remote.HTTPSAddressFor(address) != "" }
+	here := func(address string) bool {
+		return a.sameTarget(target) && overHTTP(address) == overHTTP(a.serverAddress())
+	}
+	if here(target.BaseURL) {
 		a.notify("Already on " + a.vaultLabel())
 		return
 	}
@@ -245,12 +249,18 @@ func (a *App) switchTarget(target backend.Target) {
 			case 401, 403:
 				address := client.Address()
 				a.notifyError(address + " rejected the stored token; :server " + address + " asks for a new one")
-				_ = config.DeleteToken(address)
+				_ = config.DeleteRejectedToken(address, target.AuthToken)
 			case 0:
 				a.notifyError(remote.ConnectionErrorMessage(target.BaseURL, err))
 			default:
 				a.notifyError(err.Error())
 			}
+			return
+		}
+		// The open server under its http address: somewhere to go only when it
+		// answers there, as one that lost its https does.
+		if here(client.Address()) {
+			a.notify("Already on " + a.vaultLabel())
 			return
 		}
 		target.BaseURL = client.Address()
@@ -483,10 +493,12 @@ func (a *App) connectServerFlow(rawURL string) {
 		}
 		asked := baseURL
 		baseURL := client.Address()
-		ws := config.LoadWorkspaces()
-		entry := ws.AddServer("", baseURL)
-		ws.Default = entry.Name
-		if err := config.SaveWorkspaces(ws); err != nil {
+		var entry config.ServerWorkspace
+		if err := config.UpdateWorkspaces(func(ws *config.Workspaces) error {
+			entry = ws.AddServer("", baseURL)
+			ws.Default = entry.Name
+			return nil
+		}); err != nil {
 			a.notifyError(err.Error())
 			return
 		}

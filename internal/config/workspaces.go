@@ -94,6 +94,23 @@ func SaveWorkspaces(ws Workspaces) error {
 	return writeFileAtomic(WorkspacesPath(), buf.Bytes(), 0o644)
 }
 
+// One lock per file, held from reading it to writing it: a connection that
+// finds its server at https writes both in the background (MoveServer). Code
+// that needs both takes workspacesMu first.
+var workspacesMu, credentialsMu sync.Mutex
+
+// UpdateWorkspaces changes the list as it is on disk now and saves it, unless
+// change fails.
+func UpdateWorkspaces(change func(*Workspaces) error) error {
+	workspacesMu.Lock()
+	defer workspacesMu.Unlock()
+	ws := LoadWorkspaces()
+	if err := change(&ws); err != nil {
+		return err
+	}
+	return SaveWorkspaces(ws)
+}
+
 type credentials struct {
 	Tokens map[string]string `toml:"tokens"`
 	// loadErr: see Workspaces.loadErr; a token store zn could not read is
@@ -179,20 +196,38 @@ func LoadToken(baseURL string) string {
 
 // SaveToken stores a server token, replacing any previous one.
 func SaveToken(baseURL, token string) error {
+	credentialsMu.Lock()
+	defer credentialsMu.Unlock()
 	c := loadCredentials()
 	c.Tokens[tokenKey(baseURL)] = strings.TrimSpace(token)
 	return saveCredentials(c)
 }
 
-// DeleteToken forgets a server token, wherever LoadToken would find it.
+// DeleteToken forgets a server's token, at its http address and its https one.
 func DeleteToken(baseURL string) error {
+	server := remote.ServerKey(baseURL)
+	return deleteTokens(func(key, _ string) bool { return remote.ServerKey(key) == server })
+}
+
+// DeleteRejectedToken forgets the token a server turned away. Another one kept
+// for its other address may still be good.
+func DeleteRejectedToken(baseURL, token string) error {
+	server := remote.ServerKey(baseURL)
+	return deleteTokens(func(key, saved string) bool {
+		return remote.ServerKey(key) == server && strings.TrimSpace(saved) == strings.TrimSpace(token)
+	})
+}
+
+func deleteTokens(match func(key, token string) bool) error {
+	credentialsMu.Lock()
+	defer credentialsMu.Unlock()
 	c, err := loadCredentialsFile()
 	if err != nil {
 		return err
 	}
 	found := false
-	for _, key := range tokenKeys(baseURL) {
-		if _, ok := c.Tokens[key]; ok {
+	for key, token := range c.Tokens {
+		if match(key, token) {
 			delete(c.Tokens, key)
 			found = true
 		}
@@ -230,17 +265,15 @@ func tokenKeys(baseURL string) []string {
 	return keys
 }
 
-var moveMu sync.Mutex
-
 // MoveServer keeps the https address of a server saved at its http one, once
 // it has answered there. The token is copied, not moved: one saved with
 // `zn connect` stays where its owner put it, and a desktop app that still has
 // the http address looks for it there. A server only the desktop app saved is
-// the app's to move.
-func MoveServer(from, to string) error {
-	// Several connections can find out at the same moment.
-	moveMu.Lock()
-	defer moveMu.Unlock()
+// the app's to move. accepted is the token the server just took: when that is
+// the one saved for the http address, it replaces an older one left at https.
+func MoveServer(from, to, accepted string) error {
+	workspacesMu.Lock()
+	defer workspacesMu.Unlock()
 	ws, err := LoadWorkspacesFile()
 	if err != nil {
 		return err
@@ -255,14 +288,22 @@ func MoveServer(from, to string) error {
 	if !moved {
 		return nil
 	}
-	c := loadCredentials()
-	if token := c.Tokens[tokenKey(from)]; strings.TrimSpace(token) != "" && strings.TrimSpace(c.Tokens[tokenKey(to)]) == "" {
-		c.Tokens[tokenKey(to)] = token
-		if err := saveCredentials(c); err != nil {
-			return err
-		}
+	if err := copyToken(from, to, accepted); err != nil {
+		return err
 	}
 	return SaveWorkspaces(ws)
+}
+
+func copyToken(from, to, accepted string) error {
+	credentialsMu.Lock()
+	defer credentialsMu.Unlock()
+	c := loadCredentials()
+	token, old := strings.TrimSpace(c.Tokens[tokenKey(from)]), strings.TrimSpace(c.Tokens[tokenKey(to)])
+	if token == "" || token == old || (old != "" && token != strings.TrimSpace(accepted)) {
+		return nil
+	}
+	c.Tokens[tokenKey(to)] = token
+	return saveCredentials(c)
 }
 
 func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
@@ -297,17 +338,25 @@ func (ws Workspaces) FindVault(selector string) *LocalWorkspace {
 }
 
 // FindServer matches a saved server by name (case-insensitive) or URL. An http
-// address and its https twin name the same server.
+// address and its https twin name the same server; an older list can have both,
+// so a name comes first, then the very address.
 func (ws Workspaces) FindServer(selector string) *ServerWorkspace {
 	needle := strings.TrimSpace(selector)
 	if needle == "" {
 		return nil
 	}
 	for i := range ws.Servers {
-		s := &ws.Servers[i]
-		if strings.EqualFold(s.Name, needle) {
-			return s
+		if strings.EqualFold(ws.Servers[i].Name, needle) {
+			return &ws.Servers[i]
 		}
+	}
+	for i := range ws.Servers {
+		if tokenKey(ws.Servers[i].URL) == tokenKey(remote.NormalizeBaseURL(needle)) {
+			return &ws.Servers[i]
+		}
+	}
+	for i := range ws.Servers {
+		s := &ws.Servers[i]
 		key := remote.ServerKey(s.URL)
 		if remote.HasScheme(needle) {
 			if key == remote.ServerKey(needle) {
@@ -389,19 +438,32 @@ func (ws *Workspaces) AddVault(name, root string) LocalWorkspace {
 }
 
 // AddServer remembers a server; the same one replaces its entry, which then
-// has the address given here.
+// has the address given here. Of two entries for one server the one with that
+// name is meant, then the one with that address.
 func (ws *Workspaces) AddServer(name, baseURL string) ServerWorkspace {
 	name = strings.TrimSpace(name)
+	var known *ServerWorkspace
 	for i := range ws.Servers {
-		if remote.ServerKey(ws.Servers[i].URL) == remote.ServerKey(baseURL) {
-			if tokenKey(ws.Servers[i].URL) != tokenKey(baseURL) {
-				ws.Servers[i].URL = strings.TrimRight(baseURL, "/")
-			}
-			if name != "" {
-				ws.rename(&ws.Servers[i].Name, name)
-			}
-			return ws.Servers[i]
+		s := &ws.Servers[i]
+		if remote.ServerKey(s.URL) != remote.ServerKey(baseURL) {
+			continue
 		}
+		if name != "" && strings.EqualFold(s.Name, name) {
+			known = s
+			break
+		}
+		if known == nil || (tokenKey(s.URL) == tokenKey(baseURL) && tokenKey(known.URL) != tokenKey(baseURL)) {
+			known = s
+		}
+	}
+	if known != nil {
+		if tokenKey(known.URL) != tokenKey(baseURL) {
+			known.URL = strings.TrimRight(baseURL, "/")
+		}
+		if name != "" {
+			ws.rename(&known.Name, name)
+		}
+		return *known
 	}
 	if name == "" {
 		name = DefaultServerName(baseURL)

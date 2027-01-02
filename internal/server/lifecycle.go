@@ -33,20 +33,18 @@ func (m *Manager) Register(i Instance, makeDefault bool) error {
 	if err != nil {
 		return err
 	}
-	ws := config.LoadWorkspaces()
-	for _, s := range ws.Servers {
-		if strings.EqualFold(s.Name, i.Name) && s.URL != i.URL() {
-			return fmt.Errorf("workspace %q already points to %s; choose a different managed server name", i.Name, s.URL)
+	return config.UpdateWorkspaces(func(ws *config.Workspaces) error {
+		for _, s := range ws.Servers {
+			if strings.EqualFold(s.Name, i.Name) && s.URL != i.URL() {
+				return fmt.Errorf("workspace %q already points to %s; choose a different managed server name", i.Name, s.URL)
+			}
 		}
-	}
-	entry := ws.AddServer(i.Name, i.URL())
-	if makeDefault {
-		ws.Default = entry.Name
-	}
-	if err := config.SaveToken(i.URL(), token); err != nil {
-		return err
-	}
-	return config.SaveWorkspaces(ws)
+		entry := ws.AddServer(i.Name, i.URL())
+		if makeDefault {
+			ws.Default = entry.Name
+		}
+		return config.SaveToken(i.URL(), token)
+	})
 }
 
 func (m *Manager) Start(ctx context.Context, name string) error {

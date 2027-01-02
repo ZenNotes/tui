@@ -114,7 +114,7 @@ func SameServer(a, b Target) bool {
 func NewClient(baseURL, authToken string) *remote.Client {
 	client := remote.NewClient(baseURL, authToken)
 	// Not worth failing an answered request over: the next run asks again.
-	client.OnMoved = func(from, to string) { _ = config.MoveServer(from, to) }
+	client.OnMoved = func(from, to string) { _ = config.MoveServer(from, to, authToken) }
 	return client
 }
 
@@ -365,24 +365,23 @@ func ResolveWorkspaceSource(source string) (string, error) {
 // RememberTarget makes a target zn's default for next time, saving a path
 // or URL that was typed rather than picked from the list.
 func RememberTarget(t Target) error {
-	ws := config.LoadWorkspaces()
-	switch t.Kind {
-	case KindLocal:
-		entry := ws.AddVault("", t.Root)
-		ws.Default = entry.Name
-	case KindRemote:
+	if t.Kind != KindLocal && t.Kind != KindRemote {
+		return nil
+	}
+	if t.Kind == KindRemote && t.AuthToken != "" && config.LoadToken(t.BaseURL) == "" {
+		_ = config.SaveToken(t.BaseURL, t.AuthToken)
+	}
+	return config.UpdateWorkspaces(func(ws *config.Workspaces) error {
+		if t.Kind == KindLocal {
+			ws.Default = ws.AddVault("", t.Root).Name
+			return nil
+		}
 		address := t.BaseURL
 		if saved := ws.FindServer(address); saved != nil && remote.HTTPSAddressFor(address) != "" && remote.HTTPSAddressFor(saved.URL) == "" {
 			// Saved at https already; only `zn connect http://...` takes it back.
 			address = saved.URL
 		}
-		entry := ws.AddServer(t.Name, address)
-		ws.Default = entry.Name
-		if t.AuthToken != "" && config.LoadToken(t.BaseURL) == "" {
-			_ = config.SaveToken(t.BaseURL, t.AuthToken)
-		}
-	default:
+		ws.Default = ws.AddServer(t.Name, address).Name
 		return nil
-	}
-	return config.SaveWorkspaces(ws)
+	})
 }

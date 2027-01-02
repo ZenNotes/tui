@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/ZenNotes/tui/internal/backend"
@@ -77,5 +78,32 @@ func TestOpenTabsFollowAServerToHTTPS(t *testing.T) {
 	b.restoreSession()
 	if tab := b.activeTab(); tab == nil || tab.path != "Alpha.md" {
 		t.Errorf("the open note was not restored: %+v", tab)
+	}
+}
+
+func TestGoingBackToHTTPWhenHTTPSIsGone(t *testing.T) {
+	g := gatewaytest.Start(t)
+	a := newSessionParityApp(t, newSessionParityVault(t, "Alpha.md"))
+	t.Setenv("ZENNOTES_REMOTE_TOKEN", gatewaytest.Token)
+	a.connectServerFlow("http://notes.example.com")
+	open := a.backend
+	a.switchTarget(remoteTarget("http://notes.example.com"))
+	if a.backend != open || !strings.Contains(a.message, "Already on") {
+		t.Errorf("the server answers at https, where it is open: %s", a.message)
+	}
+	g.CloseHTTPS()
+	g.AnswerHTTP()
+	for _, reach := range []func(){
+		func() { a.connectServerFlow("http://notes.example.com") },
+		func() { a.switchTarget(remoteTarget("http://notes.example.com")) },
+	} {
+		a.opts.Target, a.backend = remoteTarget("https://notes.example.com"), open
+		reach()
+		if got := a.serverAddress(); got != "http://notes.example.com" {
+			t.Errorf("still on %s: %s", got, a.message)
+		}
+		if _, err := a.backend.ListNotes(context.Background()); err != nil {
+			t.Error(err)
+		}
 	}
 }

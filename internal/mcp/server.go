@@ -317,7 +317,7 @@ func coreTools() []toolDef {
 				if description.Kind == backend.KindRemote {
 					notes := "This vault lives on a self-hosted ZenNotes server, the workspace the desktop app currently has open. Every tool works on it through the server API; paths are vault-relative POSIX paths exactly as the server reports them. " + pathNotes
 					if !description.AuthConfigured {
-						notes += " No token is configured for this server in this process. If calls fail with 401, " + tokenHint(description.BaseURL)
+						notes += " No token is configured for this server in this process. If calls fail with 401, " + tokenHint(connectAddress(b))
 					}
 					var serverName, vaultPath, vaultName *string
 					if description.Name != "" {
@@ -1265,7 +1265,7 @@ func DescribeToolError(err error, b Backend) string {
 	if status := remote.StatusOf(err); status == 401 || status == 403 {
 		serverURL := ""
 		if r, ok := b.(*backend.Remote); ok {
-			serverURL = r.Client().Address()
+			serverURL = connectAddress(r)
 			// The environment outranks a saved token, so a stale one there
 			// keeps failing however often `zn connect` runs.
 			if fromEnv := strings.TrimSpace(os.Getenv(backend.RemoteTokenEnv)); fromEnv != "" && r.Client().AuthToken == fromEnv {
@@ -1275,6 +1275,16 @@ func DescribeToolError(err error, b Backend) string {
 		return msg + " The MCP server has no valid token for this ZenNotes server; the desktop app keeps its copy in the OS secret store, which zn cannot read. To fix it, " + tokenHint(serverURL)
 	}
 	return msg
+}
+
+// connectAddress is the address to give `zn connect` so that this process finds
+// the token: the one it was set up with, which for a desktop app's http address
+// is not where the server answers. Connecting there saves the token under both.
+func connectAddress(b Backend) string {
+	if r, ok := unwrapBackend(b).(*backend.Remote); ok {
+		return r.Client().BaseURL
+	}
+	return ""
 }
 
 // tokenHint says how to hand zn a server token. Since 2.69 the desktop app

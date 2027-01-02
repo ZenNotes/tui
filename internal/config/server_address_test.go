@@ -1,8 +1,11 @@
 package config
 
 import (
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -64,7 +67,7 @@ func TestMoveServerKeepsTheNameAndTheToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeTokens(t, `"http://notes.example.com" = "tok"`, `"http://app.example.com" = "app"`)
-	if err := MoveServer("http://notes.example.com", "https://notes.example.com"); err != nil {
+	if err := MoveServer("http://notes.example.com", "https://notes.example.com", "tok"); err != nil {
 		t.Fatal(err)
 	}
 	ws = LoadWorkspaces()
@@ -76,7 +79,7 @@ func TestMoveServerKeepsTheNameAndTheToken(t *testing.T) {
 		t.Error("the token belongs under both addresses: the desktop app may still have the http one")
 	}
 	// A server only the desktop app knows is the app's to move.
-	if err := MoveServer("http://app.example.com", "https://app.example.com"); err != nil {
+	if err := MoveServer("http://app.example.com", "https://app.example.com", "app"); err != nil {
 		t.Fatal(err)
 	}
 	if _, copied := loadCredentials().Tokens["https://app.example.com"]; copied {
@@ -95,7 +98,7 @@ func TestMoveServerLeavesABrokenFileAlone(t *testing.T) {
 	if err := os.WriteFile(CredentialsPath(), []byte(broken), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_ = MoveServer("http://notes.example.com", "https://notes.example.com")
+	_ = MoveServer("http://notes.example.com", "https://notes.example.com", "tok")
 	if raw, err := os.ReadFile(CredentialsPath()); err != nil || string(raw) != broken {
 		t.Errorf("rewrote the token store: %v", err)
 	}
@@ -153,5 +156,116 @@ func TestDesktopProfileWithoutAScheme(t *testing.T) {
 	}
 	if active := ActiveWorkspaceFromConfig(); active.BaseURL != "https://notes.example.com" || active.Name != "public" {
 		t.Errorf("active %+v", active)
+	}
+}
+
+func TestMovingReplacesAnOlderHTTPSToken(t *testing.T) {
+	for accepted, want := range map[string]string{"good": "good", "from the environment": "stale"} {
+		t.Setenv("ZENNOTES_CONFIG_DIR", t.TempDir())
+		ws := Workspaces{}
+		ws.AddServer("home", "http://notes.example.com")
+		if err := SaveWorkspaces(ws); err != nil {
+			t.Fatal(err)
+		}
+		writeTokens(t, `"http://notes.example.com" = "good"`, `"https://notes.example.com" = "stale"`)
+		if err := MoveServer("http://notes.example.com", "https://notes.example.com", accepted); err != nil {
+			t.Fatal(err)
+		}
+		if got := LoadToken("https://notes.example.com"); got != want {
+			t.Errorf("the server took %q: kept %q, want %q", accepted, got, want)
+		}
+	}
+}
+
+func TestDeletingTokens(t *testing.T) {
+	t.Setenv("ZENNOTES_CONFIG_DIR", t.TempDir())
+	saved := []string{`"http://notes.example.com" = "good"`, `"https://notes.example.com" = "stale"`, `"https://other.example.com" = "stale"`}
+	writeTokens(t, saved...)
+	if err := DeleteRejectedToken("https://notes.example.com", "stale"); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadCredentials().Tokens; len(got) != 2 || got["http://notes.example.com"] != "good" || got["https://other.example.com"] != "stale" {
+		t.Errorf("only the rejected token goes; %d left", len(got))
+	}
+	// A server saved at http may have a token left from its time at https.
+	writeTokens(t, saved...)
+	if err := DeleteToken("http://notes.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadCredentials().Tokens; len(got) != 1 || got["https://other.example.com"] != "stale" {
+		t.Errorf("forgetting a server forgets both of its tokens; %d left", len(got))
+	}
+}
+
+// From before the two addresses counted as one server.
+func TestBothAddressesSavedAsServers(t *testing.T) {
+	list := func() Workspaces {
+		return Workspaces{Default: "a", Servers: []ServerWorkspace{{Name: "a", URL: "http://notes.example.com"}, {Name: "b", URL: "https://notes.example.com"}}}
+	}
+	ws := list()
+	for selector, want := range map[string]string{"a": "a", "b": "b", "http://notes.example.com": "a", "https://notes.example.com/": "b", "notes.example.com": "b"} {
+		if s := ws.FindServer(selector); s == nil || s.Name != want {
+			t.Errorf("%s: found %+v, want %s", selector, s, want)
+		}
+	}
+	for _, tc := range []struct{ name, url, want string }{
+		{"b", "https://notes.example.com", "b"},
+		{"", "https://notes.example.com", "b"},
+		{"a", "https://notes.example.com", "a"},
+		{"a", "http://notes.example.com", "a"},
+	} {
+		ws := list()
+		if got := ws.AddServer(tc.name, tc.url); got.Name != tc.want || got.URL != tc.url {
+			t.Errorf("%+v: saved as %+v", tc, got)
+		}
+		if len(ws.Servers) != 2 || ws.Servers[0].Name != "a" || ws.Servers[1].Name != "b" || ws.Default != "a" {
+			t.Errorf("%+v: the list is now %+v", tc, ws)
+		}
+	}
+}
+
+// A server is found at https in the background, whatever else is being saved.
+func TestMovingAServerLosesNoOtherChange(t *testing.T) {
+	t.Setenv("ZENNOTES_CONFIG_DIR", t.TempDir())
+	ws := Workspaces{}
+	const n = 20
+	for i := range n {
+		ws.AddServer("", fmt.Sprintf("http://s%d.example.com", i))
+	}
+	if err := SaveWorkspaces(ws); err != nil {
+		t.Fatal(err)
+	}
+	var wait sync.WaitGroup
+	for i := range n {
+		wait.Go(func() {
+			host := fmt.Sprintf("s%d.example.com", i)
+			if err := MoveServer("http://"+host, "https://"+host, ""); err != nil {
+				t.Error(err)
+			}
+		})
+		wait.Go(func() {
+			if err := UpdateWorkspaces(func(ws *Workspaces) error { ws.AddServer("", fmt.Sprintf("https://new%d.example.com", i)); return nil }); err != nil {
+				t.Error(err)
+			}
+		})
+		wait.Go(func() {
+			if err := SaveToken(fmt.Sprintf("https://new%d.example.com", i), "tok"); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wait.Wait()
+	ws = LoadWorkspaces()
+	moved := 0
+	for _, s := range ws.Servers {
+		if strings.HasPrefix(s.URL, "https://s") {
+			moved++
+		}
+	}
+	if tokens := len(loadCredentials().Tokens); len(ws.Servers) != 2*n || moved != n || tokens != n {
+		t.Errorf("%d servers, %d moved, %d tokens", len(ws.Servers), moved, tokens)
+	}
+	if left, _ := filepath.Glob(filepath.Join(PortableConfigDir(), "*.tmp")); left != nil {
+		t.Errorf("left behind %v", left)
 	}
 }

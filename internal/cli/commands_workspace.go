@@ -243,6 +243,10 @@ func cmdUse(ctx context.Context, args Args) error {
 		emitOK("zn follows the ZenNotes app's vault again")
 		return nil
 	}
+	if saved := ws.FindServer(sel); saved != nil && ws.FindVault(sel) == nil && saved.AddressFor(sel) != saved.URL {
+		// The saved server, but at its other scheme: that has to answer first.
+		return cmdConnect(ctx, args)
+	}
 	if _, ok := backend.TargetForWorkspace(ws, sel, ""); !ok {
 		desktop := desktopWorkspaces()
 		switch {
