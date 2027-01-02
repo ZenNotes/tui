@@ -1,8 +1,10 @@
 package tui
 
 import (
-	"github.com/ZenNotes/tui/internal/vim"
+	"strings"
 	"testing"
+
+	"github.com/ZenNotes/tui/internal/vim"
 )
 
 func TestLeaderAppearsImmediatelyAndTimedSequenceExpires(t *testing.T) {
@@ -56,5 +58,78 @@ func TestCommandAliasesAreUnique(t *testing.T) {
 			}
 			seen[n] = c.title
 		}
+	}
+}
+
+// clipboardApp is a feature app whose clipboard goes through the test seam,
+// capturing what the leader actions write and feeding what they read.
+func clipboardApp(t *testing.T) (*App, *string) {
+	t.Helper()
+	a, _ := newFeatureTestApp(t)
+	copied := new(string)
+	a.writeClipboard = func(text string) bool { *copied = text; return true }
+	a.readClipboard = func() (string, bool) { return "clipped\n", true }
+	return a, copied
+}
+
+func TestLeaderClipboardYankCopiesTheLine(t *testing.T) {
+	a, copied := clipboardApp(t)
+	a.openNote("note.md", true)
+	buf := a.activeBuffer()
+	buf.ed.SetCursor(vim.Pos{Line: 0, Col: 0})
+	a.handleKey(vim.R(' '))
+	a.handleKey(vim.R('y'))
+	if *copied != "# Note\n" {
+		t.Fatalf("Space y with nothing selected copied %q, want the line", *copied)
+	}
+}
+
+func TestLeaderClipboardYankCopiesTheSelection(t *testing.T) {
+	a, copied := clipboardApp(t)
+	a.openNote("note.md", true)
+	buf := a.activeBuffer()
+	buf.ed.Feed("vl") // select the first two characters
+	a.handleKey(vim.R(' '))
+	a.handleKey(vim.R('y'))
+	if *copied != "# " {
+		t.Fatalf("Space y on a selection copied %q, want %q", *copied, "# ")
+	}
+
+}
+
+func TestLeaderClipboardYankSelectionOnHelixEngine(t *testing.T) {
+	a, copied := clipboardApp(t)
+	a.prefs.Motions = "helix"
+	a.rawPref.Motions = "helix"
+	a.openNote("note.md", true)
+	buf := a.activeBuffer()
+	buf.ed.Feed("vl")
+	a.handleKey(vim.R(' '))
+	a.handleKey(vim.R('y'))
+	if *copied != "# " {
+		t.Fatalf("Space y on the helix engine copied %q, want %q", *copied, "# ")
+	}
+}
+
+func TestLeaderClipboardPasteAfterCursor(t *testing.T) {
+	a, _ := clipboardApp(t)
+	a.openNote("note.md", true)
+	buf := a.activeBuffer()
+	buf.ed.SetCursor(vim.Pos{Line: 0, Col: 0})
+	a.handleKey(vim.R(' '))
+	a.handleKey(vim.R('P'))
+	if got := buf.ed.Text(); got != "# Note\nclipped\n\nOriginal\n" {
+		t.Fatalf("Space P gave %q", got)
+	}
+}
+
+func TestLeaderClipboardPasteFromAView(t *testing.T) {
+	a, _ := clipboardApp(t)
+	a.openNote("note.md", true)
+	_ = a.openTasksMode("list")
+	a.handleKey(vim.R(' '))
+	a.handleKey(vim.R('P'))
+	if a.message == "" || !strings.Contains(a.message, "needs the note editor") {
+		t.Fatalf("pasting from a view should say so, got %q", a.message)
 	}
 }
