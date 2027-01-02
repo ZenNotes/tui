@@ -266,7 +266,7 @@ func (d *Doc) ComposePageBody(row Row, body string) string {
 		}
 		v := row.Cells[f.ID]
 		if v != "" {
-			lines = append(lines, f.Name+": "+vault.YAMLValue(v))
+			lines = append(lines, f.Name+": "+pageProperty(f.Name, v))
 		} else {
 			lines = append(lines, f.Name+":")
 		}

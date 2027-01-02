@@ -261,11 +261,31 @@ func (v *databaseView) pickNote(a *App, f database.Field, current string, set fu
 }
 
 func (v *databaseView) pickNotes(a *App, f database.Field, current string, set func(a *App, val string)) {
-	p := newPickOverlay(f.Name, "Note title; Tab checks it, Enter saves", nil, database.SplitNoteLinks(current))
+	p := newPickOverlay(f.Name, "Note title; Tab checks it, Enter saves", nil, nil)
+	// An entry is what its link holds, `target` or `target|text`, so a link the
+	// cell has keeps the text it shows. (ZenNotes/zennotes#1219)
+	held := map[string][]pickItem{}
+	for _, link := range database.NoteCellLinks(current) {
+		it := pickItem{id: link.Text(), label: link.Target}
+		if link.Label != "" {
+			it.label = link.Label + " (" + link.Target + ")"
+		}
+		if !p.checked[it.id] {
+			held[link.Target] = append(held[link.Target], it)
+			p.check(it.id, it.label)
+		}
+	}
 	p.source = func(a *App, query string) []pickItem {
 		notes := a.noteCandidates(query, "")
 		items := make([]pickItem, 0, len(notes))
 		for _, n := range notes {
+			if links := held[n.Title]; len(links) > 0 {
+				for _, it := range links {
+					it.detail = n.Path
+					items = append(items, it)
+				}
+				continue
+			}
 			items = append(items, pickItem{id: n.Title, label: n.Title, detail: n.Path})
 		}
 		return items

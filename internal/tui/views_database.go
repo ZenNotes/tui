@@ -382,11 +382,18 @@ func (v *databaseView) cellText(f database.Field, raw string) string {
 		}
 		return strings.Join(parts, "  ")
 	case "note", "noteMulti":
-		links := database.SplitNoteLinks(raw)
-		if len(links) == 0 {
+		shown := []string{}
+		for _, link := range database.NoteCellLinks(raw) {
+			if link.Label != "" {
+				shown = append(shown, link.Label)
+			} else {
+				shown = append(shown, link.Target)
+			}
+		}
+		if len(shown) == 0 {
 			return strings.TrimSpace(raw)
 		}
-		return strings.Join(links, ", ")
+		return strings.Join(shown, ", ")
 	}
 	return raw
 }

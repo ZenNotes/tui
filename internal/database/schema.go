@@ -43,20 +43,46 @@ func IsNoteType(t string) bool { return t == "note" || t == "noteMulti" }
 
 // noteLinkRe reads a link's target up to its separator, which a cell pasted from
 // a Markdown table writes as `\|`.
-var noteLinkRe = regexp.MustCompile(`\[\[([^\]|]+?)(?:\\?\|[^\]]*)?\]\]`)
+var noteLinkRe = regexp.MustCompile(`\[\[([^\]|]+?)(?:\\?\|([^\]]*))?\]\]`)
 
-// SplitNoteLinks extracts the wikilink targets of a note cell, in order.
-func SplitNoteLinks(cell string) []string {
-	out := []string{}
+// NoteLink is one link of a note cell.
+type NoteLink struct {
+	Target string
+	// Label is the text the link shows, "" for a plain `[[target]]`.
+	Label string
+}
+
+// Text is what the link holds between its brackets.
+func (l NoteLink) Text() string {
+	if l.Label == "" {
+		return l.Target
+	}
+	return l.Target + "|" + l.Label
+}
+
+// NoteCellLinks reads the links of a note cell, in order, with the text each one
+// shows.
+func NoteCellLinks(cell string) []NoteLink {
+	out := []NoteLink{}
 	for _, m := range noteLinkRe.FindAllStringSubmatch(cell, -1) {
 		if t := strings.TrimSpace(m[1]); t != "" && t != `\` {
-			out = append(out, t)
+			out = append(out, NoteLink{Target: t, Label: strings.TrimSpace(m[2])})
 		}
 	}
 	return out
 }
 
-// JoinNoteLinks composes a note cell from targets: `[[A]] [[B]]`.
+// SplitNoteLinks extracts the wikilink targets of a note cell, in order.
+func SplitNoteLinks(cell string) []string {
+	out := []string{}
+	for _, link := range NoteCellLinks(cell) {
+		out = append(out, link.Target)
+	}
+	return out
+}
+
+// JoinNoteLinks composes a note cell from what each link holds, a target or
+// `target|text`: `[[A]] [[B|b]]`.
 func JoinNoteLinks(targets []string) string {
 	parts := make([]string, 0, len(targets))
 	for _, t := range targets {
