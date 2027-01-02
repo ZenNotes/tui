@@ -20,9 +20,21 @@ var (
 	yamlCommentRe = regexp.MustCompile(`[` + jsSpace + `]+#.*$`)
 	yamlQuotedRe  = regexp.MustCompile(`^(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')$`)
 	yamlListEndRe = regexp.MustCompile(`^(?:[` + jsSpace + `]+#.*)?$`)
-	aliasItemRe   = regexp.MustCompile(`^[` + jsSpace + `]*-[` + jsSpace + `]+(.*)$`)
-	aliasFieldRe  = regexp.MustCompile(`^(?i:(alias(?:es)?))[` + jsSpace + `]*:(.*)$`)
 	yamlFoldRe    = regexp.MustCompile(`[` + jsSpace + `]*\n[` + jsSpace + `]*`)
+)
+
+const yamlQuoted = `"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'`
+
+var (
+	aliasFieldRe  = regexp.MustCompile(`^(?i:(alias(?:es)?))[` + jsSpace + `]*:(.*)$`)
+	aliasItemRe   = regexp.MustCompile(`^-(?:[` + jsSpace + `]|$)`)
+	aliasGoesOnRe = regexp.MustCompile(`^(?:[` + jsSpace + `]|\]|$)`)
+	// No name: an empty value, or a block of text.
+	aliasNoneRe = regexp.MustCompile(`^(?i:~|null|[|>][-+\d]*)$`)
+	// `"Sam", Samwise`: a list typed as text, which starts with a whole quoted item.
+	// `"Sam" and "Frodo"` is one name that happens to start and end so.
+	aliasQuotedListRe = regexp.MustCompile(`^(?:` + yamlQuoted + `)(?:[` + jsSpace + `]*,[` + jsSpace + `]*(?:` + yamlQuoted +
+		`|[^"',` + jsSpace + `][^",]*))*$`)
 )
 
 // JSSpace is what JavaScript's \s matches, for a character class.
@@ -147,68 +159,84 @@ func YAMLInlineList(items []string) string {
 	return "[" + strings.Join(parts, ", ") + "]"
 }
 
-// ExtractAliases is the note's other names, from `aliases` (or the older
-// `alias`): a YAML list, indented or not, an inline list, or one value. An
-// unquoted `Sam, Samwise` is two names, as in Obsidian; quotes keep a comma
-// inside a name. A value that holds a whole list as text, which record pages were
-// given when a database cell held `["Sam", "Samwise"]`, is read as that list.
-// (ZenNotes/zennotes#1219)
+// opensList is true for a bracket that is not a `[[link]]`.
+func opensList(s string) bool { return strings.HasPrefix(s, "[") && !strings.HasPrefix(s, "[[") }
+
+// namesInText is the names in a quoted value, which is one name unless it holds a
+// whole list.
+func namesInText(text string) []string {
+	items, closed := scanList(text, false)
+	if opensList(text) && closed || aliasQuotedListRe.MatchString(text) {
+		return items
+	}
+	return []string{text}
+}
+
+// ExtractAliases is the note's other names, from `aliases` (or the older `alias`
+// when that holds none): a YAML list, indented or not, an inline list, also over
+// several lines, or one value. An unquoted `Sam, Samwise` is two names, as in
+// Obsidian; quotes keep a comma inside a name. A value that holds a whole list as
+// text, which record pages were given when a database cell held
+// `["Sam", "Samwise"]`, is read as that list. (ZenNotes/zennotes#1219)
 func ExtractAliases(body string) []string {
 	block, _, ok := Frontmatter(body)
 	if !ok {
 		return nil
 	}
+	lines := strings.Split(strings.ReplaceAll(block, "\r\n", "\n"), "\n")
 	found := map[string][]string{}
-	listKey := ""
-	for _, line := range strings.Split(block, "\n") {
-		line = strings.TrimSuffix(line, "\r")
-		if trimmed := trimJS(line); trimmed == "" || trimmed[0] == '#' {
-			continue
-		}
-		if item := aliasItemRe.FindStringSubmatch(line); listKey != "" && item != nil {
-			found[listKey] = append(found[listKey], yamlScalarText(item[1]))
-			continue
-		}
-		listKey = ""
-		field := aliasFieldRe.FindStringSubmatch(line)
+	for i := 0; i < len(lines); i++ {
+		field := aliasFieldRe.FindStringSubmatch(lines[i])
 		if field == nil {
 			continue
 		}
-		key, value := strings.ToLower(field[1]), trimJS(field[2])
+		value := trimJS(field[2])
+		names := []string{}
 		switch {
 		case value == "" || value[0] == '#':
 			// Bare key: the list is on the lines that follow.
-			listKey = key
-			found[key] = nil
+			for ; i+1 < len(lines); i++ {
+				next := trimJS(lines[i+1])
+				if next == "" || next[0] == '#' {
+					continue
+				}
+				if !aliasItemRe.MatchString(next) {
+					break
+				}
+				names = append(names, yamlScalarText(next[1:]))
+			}
 		case yamlDoubleRe.MatchString(value) || yamlSingleRe.MatchString(value):
-			if text := yamlScalarText(value); isListAsText(text) {
-				found[key] = YAMLListItems(text)
+			names = namesInText(yamlScalarText(value))
+		case aliasNoneRe.MatchString(value):
+		case opensList(value):
+			// The bracket may close further down, on an indented line or on its own.
+			items, closed := scanList(value, true)
+			list := value
+			for j := i + 1; !closed && j < len(lines) && aliasGoesOnRe.MatchString(lines[j]); j++ {
+				list += "\n" + trimJS(lines[j])
+				if strings.Contains(lines[j], "]") {
+					items, closed = scanList(list, true)
+				}
+			}
+			if closed {
+				names = items
 			} else {
-				found[key] = []string{text}
+				names = []string{value}
 			}
 		default:
-			found[key] = YAMLListItems(value)
+			names, _ = scanList(value, true)
 		}
+		found[strings.ToLower(field[1])] = slices.DeleteFunc(names, func(name string) bool { return name == "" })
 	}
-	names, ok := found["aliases"]
-	if !ok {
+	names := found["aliases"]
+	if len(names) == 0 {
 		names = found["alias"]
 	}
 	var out []string
 	for _, name := range names {
-		if name != "" && !slices.Contains(out, name) {
+		if !slices.Contains(out, name) {
 			out = append(out, name)
 		}
 	}
 	return out
-}
-
-// isListAsText is true for a whole list typed as one value: `[Sam, "The
-// gardener"]`, or quoted items.
-func isListAsText(text string) bool {
-	if len(text) < 2 {
-		return false
-	}
-	first, last := text[0], text[len(text)-1]
-	return (first == '[' && last == ']' && text[1] != '[') || ((first == '"' || first == '\'') && first == last)
 }
