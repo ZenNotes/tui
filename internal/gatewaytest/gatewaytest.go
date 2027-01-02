@@ -25,6 +25,14 @@ const Token = "gateway-test-token"
 // Header is an extra header the gateway looks for.
 const Header = "CF-Access-Client-Id"
 
+// Hosts that answer 403 whatever the token: the gateway in front of GuardedHost
+// turns away a request without Header, and the server at UnlistedHost does not
+// answer to that name.
+const (
+	GuardedHost  = "guarded.example.com"
+	UnlistedHost = "unlisted.example.com"
+)
+
 // Gateway sends http on to https unless told otherwise.
 type Gateway struct {
 	mu sync.Mutex
@@ -209,6 +217,16 @@ func answer(w http.ResponseWriter, r *http.Request, location string, status int)
 		return
 	}
 	path := r.URL.Path[strings.LastIndex(r.URL.Path, "/api/")+1:]
+	switch {
+	case r.Host == GuardedHost && r.Header.Get(Header) == "":
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte("<html>Forbidden</html>"))
+		return
+	case r.Host == UnlistedHost:
+		http.Error(w, "this server does not answer to that host name; add it to ZENNOTES_ALLOWED_HOSTS", http.StatusForbidden)
+		return
+	}
 	if path != "api/capabilities" && r.Header.Get("Authorization") != "Bearer "+Token {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return

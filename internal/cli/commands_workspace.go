@@ -63,7 +63,7 @@ func verifyServer(ctx context.Context, baseURL, token string) (string, error) {
 	client := backend.NewClient(baseURL, token)
 	if _, err := client.GetCurrentVault(ctx); err != nil {
 		switch remote.StatusOf(err) {
-		case 401, 403:
+		case 401: // not 403: that is a gateway or the server's host check
 			return "", fmt.Errorf("%s rejected the token. It must match ZENNOTES_AUTH_TOKEN on the server.", client.Address())
 		case 0:
 			return "", errors.New(remote.ConnectionErrorMessage(baseURL, err))

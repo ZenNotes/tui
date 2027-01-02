@@ -44,6 +44,13 @@ type Target struct {
 // RemoteTokenEnv carries a server token for CI and headless use.
 const RemoteTokenEnv = "ZENNOTES_REMOTE_TOKEN"
 
+// TokenFromEnv says a token is the one in RemoteTokenEnv. That one wins over a
+// saved token, so saving another does not help when a server rejects it.
+func TokenFromEnv(token string) bool {
+	fromEnv := strings.TrimSpace(os.Getenv(RemoteTokenEnv))
+	return fromEnv != "" && token == fromEnv
+}
+
 // ResolveAuthToken picks the token, loudest first: an explicit `--token`,
 // then the environment, then whatever the saved profile carries.
 func ResolveAuthToken(flagToken, profileToken string) string {
